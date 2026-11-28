@@ -1,0 +1,211 @@
+export type UserRole = 'CUSTOMER' | 'TECHNICIAN' | 'WORKSHOP_MANAGER';
+export type AccountStatus = 'PENDING' | 'ACTIVE' | 'DISABLED';
+export type TechnicianAvailability = 'AVAILABLE' | 'BUSY' | 'UNAVAILABLE';
+export type AppointmentStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED';
+export type ServiceProgress =
+  | 'VEHICLE_RECEIVED'
+  | 'UNDER_INSPECTION'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'RELEASED';
+export type InventoryTransactionType = 'INCOMING' | 'USAGE' | 'ADJUSTMENT' | 'RETURN';
+export type PaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'VOIDED';
+export type PaymentMethod = 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'EWALLET' | 'OTHER';
+export type ReminderType = 'DATE' | 'MILEAGE' | 'DATE_AND_MILEAGE';
+export type ReminderStatus = 'PENDING' | 'SENT' | 'COMPLETED' | 'DISMISSED';
+
+export interface PaginationMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  meta: PaginationMeta;
+}
+
+export interface Technician {
+  technicianId: number;
+  userId: number;
+  specialization: string;
+  availabilityStatus: TechnicianAvailability;
+  hireDate: string | null;
+  shiftStart: string | null;
+  shiftEnd: string | null;
+  user?: UserAccount;
+}
+
+export interface UserAccount {
+  userId: number;
+  fullName: string;
+  email: string;
+  phoneNumber: string | null;
+  role: UserRole;
+  accountStatus: AccountStatus;
+  createdAt: string;
+  updatedAt: string;
+  technicianProfile?: Technician | null;
+}
+
+export interface Vehicle {
+  vehicleId: number;
+  ownerUserId: number;
+  plateNumber: string;
+  make: string;
+  model: string;
+  year: number;
+  chassisNumber: string | null;
+  currentMileage: number;
+  createdAt: string;
+  updatedAt: string;
+  owner?: UserAccount;
+}
+
+export interface ServiceType {
+  serviceTypeId: number;
+  serviceName: string;
+  description: string | null;
+  estimatedDuration: number;
+  basePrice: number;
+  recommendedIntervalKm: number | null;
+  recommendedIntervalMonths: number | null;
+  isActive: boolean;
+}
+
+export interface InventoryItem {
+  itemId: number;
+  sku: string;
+  itemName: string;
+  category: string;
+  description: string | null;
+  quantityInStock: number;
+  unitOfMeasure: string;
+  reorderLevel: number;
+  unitCost: number;
+  supplierName: string | null;
+  isActive: boolean;
+  lastUpdated: string;
+}
+
+export interface AppointmentItem {
+  appointmentId: number;
+  itemId: number;
+  quantityUsed: number;
+  unitCostAtUse: number;
+  inventoryItem?: InventoryItem;
+}
+
+export interface InventoryTransaction {
+  transactionId: number;
+  itemId: number;
+  transactionType: InventoryTransactionType;
+  quantity: number;
+  transactionDate: string;
+  responsibleUserId: number;
+  appointmentId: number | null;
+  notes: string | null;
+  inventoryItem?: InventoryItem;
+  responsibleUser?: UserAccount;
+}
+
+export interface Payment {
+  paymentId: number;
+  invoiceId: number;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  paymentDate: string;
+  referenceNumber: string | null;
+  recordedByUserId: number;
+  notes: string | null;
+  recordedBy?: UserAccount;
+  invoice?: Invoice;
+}
+
+export interface Invoice {
+  invoiceId: number;
+  appointmentId: number;
+  invoiceDate: string;
+  laborCost: number;
+  itemsCost: number;
+  totalAmount: number;
+  paymentStatus: PaymentStatus;
+  paymentMethod: PaymentMethod | null;
+  paidAt: string | null;
+  amountPaid?: number;
+  outstandingBalance?: number;
+  appointment?: Appointment;
+  payments?: Payment[];
+}
+
+export interface Appointment {
+  appointmentId: number;
+  customerUserId: number;
+  vehicleId: number;
+  serviceTypeId: number;
+  technicianId: number | null;
+  scheduledStart: string;
+  scheduledEnd: string;
+  status: AppointmentStatus;
+  serviceProgress: ServiceProgress | null;
+  customerNotes: string | null;
+  inspectionNotes: string | null;
+  dateStarted: string | null;
+  dateCompleted: string | null;
+  odometerReading: number | null;
+  diagnosis: string | null;
+  repairNotes: string | null;
+  laborHours: number | null;
+  createdAt: string;
+  updatedAt: string;
+  customer?: UserAccount;
+  vehicle?: Vehicle;
+  serviceType?: ServiceType;
+  technician?: Technician | null;
+  appointmentItems?: AppointmentItem[];
+  invoice?: Invoice | null;
+}
+
+export interface MaintenanceReminder {
+  reminderId: number;
+  vehicleId: number;
+  serviceTypeId: number;
+  reminderType: ReminderType;
+  dueDate: string | null;
+  dueMileage: number | null;
+  status: ReminderStatus;
+  notificationSentAt: string | null;
+  notes: string | null;
+  isDue?: boolean;
+  vehicle?: Vehicle;
+  serviceType?: ServiceType;
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  tokenType: string;
+  expiresIn: string;
+  user: UserAccount;
+}
+
+export interface DashboardSummary {
+  role: UserRole;
+  customersCount?: number;
+  techniciansCount?: number;
+  vehiclesCount?: number;
+  pendingAppointments?: number;
+  confirmedAppointments?: number;
+  completedAppointments?: number;
+  lowStockItems?: number;
+  unpaidInvoices?: number;
+  totalCollectedRevenue?: number;
+  activeReminders?: number;
+  appointmentsCount?: number;
+  upcomingAppointmentsCount?: number;
+  unpaidInvoicesCount?: number;
+  activeRemindersCount?: number;
+  assignedTotal?: number;
+  activeServices?: number;
+  completedServices?: number;
+}

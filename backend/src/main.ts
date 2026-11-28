@@ -1,0 +1,42 @@
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NestFactory } from '@nestjs/core';
+import helmet from 'helmet';
+import { AppModule } from './app.module';
+import { AllExceptionsFilter } from './common/filters/http-exception.filter';
+import { createAppValidationPipe } from './common/pipes/validation.pipe';
+
+async function bootstrap() {
+  const logger = new Logger('Bootstrap');
+  try {
+    const app = await NestFactory.create(AppModule);
+    const configService = app.get(ConfigService);
+
+    app.use(helmet());
+
+    const frontendUrl =
+      configService.get<string>('FRONTEND_URL') || 'http://localhost:5173';
+    app.enableCors({
+      origin: frontendUrl.split(',').map((o) => o.trim()),
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+    });
+
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(createAppValidationPipe());
+    app.useGlobalFilters(new AllExceptionsFilter());
+
+    const port = Number(configService.get<string>('PORT') || 3000);
+    await app.listen(port);
+    logger.log(`AutoPulse API running on http://localhost:${port}/api/v1`);
+  } catch (error) {
+    logger.error(
+      'Failed to start AutoPulse backend. Verify .env configuration and MySQL connectivity.',
+      error instanceof Error ? error.stack : String(error),
+    );
+    process.exit(1);
+  }
+}
+
+bootstrap();

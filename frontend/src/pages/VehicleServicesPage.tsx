@@ -1,0 +1,427 @@
+import React, { useEffect, useState } from 'react';
+import { inventoryApi, vehicleServicesApi } from '../api/autopulse';
+import { extractApiError } from '../api/client';
+import { StatusBadge } from '../components/StatusBadge';
+import { useAuth } from '../context/AuthContext';
+import { Appointment, InventoryItem, ServiceProgress } from '../types';
+
+const NEXT_STAGE_OPTIONS: Record<string, ServiceProgress[]> = {
+  NONE: ['VEHICLE_RECEIVED', 'UNDER_INSPECTION'],
+  VEHICLE_RECEIVED: ['UNDER_INSPECTION', 'IN_PROGRESS'],
+  UNDER_INSPECTION: ['IN_PROGRESS', 'COMPLETED'],
+  IN_PROGRESS: ['COMPLETED'],
+  COMPLETED: ['RELEASED'],
+  RELEASED: [],
+};
+
+export const VehicleServicesPage: React.FC = () => {
+  const { user } = useAuth();
+  const canEdit = user?.role === 'TECHNICIAN' || user?.role === 'WORKSHOP_MANAGER';
+  const [services, setServices] = useState<Appointment[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [selected, setSelected] = useState<Appointment | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  const [serviceProgress, setServiceProgress] = useState<ServiceProgress | ''>('');
+  const [odometerReading, setOdometerReading] = useState('');
+  const [laborHours, setLaborHours] = useState('');
+  const [inspectionNotes, setInspectionNotes] = useState('');
+  const [diagnosis, setDiagnosis] = useState('');
+  const [repairNotes, setRepairNotes] = useState('');
+
+  const [partItemId, setPartItemId] = useState('');
+  const [partQty, setPartQty] = useState(1);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const res = await vehicleServicesApi.list({ limit: 50 });
+      setServices(res.data);
+      if (canEdit) {
+        const invRes = await inventoryApi.list({ limit: 100 });
+        setInventory(invRes.data);
+      }
+      if (selected) {
+        const refreshed = await vehicleServicesApi.getOne(selected.appointmentId);
+        syncSelected(refreshed);
+      }
+    } catch (err) {
+      setError(extractApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const syncSelected = (appt: Appointment) => {
+    setSelected(appt);
+    setServiceProgress(appt.serviceProgress || '');
+    setOdometerReading(
+      appt.odometerReading !== null ? String(appt.odometerReading) : '',
+    );
+    setLaborHours(appt.laborHours !== null ? String(appt.laborHours) : '');
+    setInspectionNotes(appt.inspectionNotes || '');
+    setDiagnosis(appt.diagnosis || '');
+    setRepairNotes(appt.repairNotes || '');
+  };
+
+  useEffect(() => {
+    loadData();
+  }, [canEdit]);
+
+  const handleStartIntake = async (appt: Appointment) => {
+    setError('');
+    setMessage('');
+    try {
+      const updated = await vehicleServicesApi.start({
+        appointmentId: appt.appointmentId,
+        serviceProgress: 'VEHICLE_RECEIVED',
+        odometerReading: appt.vehicle?.currentMileage,
+      });
+      setMessage(`Started vehicle service intake for #${appt.appointmentId}.`);
+      syncSelected(updated);
+      await loadData();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
+  const handleSaveService = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    setError('');
+    setMessage('');
+    try {
+      const updated = await vehicleServicesApi.update(selected.appointmentId, {
+        serviceProgress:
+          serviceProgress && serviceProgress !== selected.serviceProgress
+            ? serviceProgress
+            : undefined,
+        odometerReading: odometerReading ? Number(odometerReading) : undefined,
+        laborHours: laborHours ? Number(laborHours) : undefined,
+        inspectionNotes: inspectionNotes || undefined,
+        diagnosis: diagnosis || undefined,
+        repairNotes: repairNotes || undefined,
+      });
+      setMessage(`Updated service record #${selected.appointmentId}.`);
+      syncSelected(updated);
+      await loadData();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
+  const handleAddPart = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected || !partItemId) return;
+    setError('');
+    setMessage('');
+    try {
+      await vehicleServicesApi.addItem(selected.appointmentId, {
+        itemId: Number(partItemId),
+        quantityUsed: Number(partQty),
+      });
+      setPartItemId('');
+      setPartQty(1);
+      setMessage('Part recorded and stock updated.');
+      await loadData();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
+  const handleRemovePart = async (itemId: number) => {
+    if (!selected) return;
+    if (!window.confirm('Remove this part and return quantity to stock?')) return;
+    setError('');
+    try {
+      await vehicleServicesApi.removeItem(selected.appointmentId, itemId);
+      setMessage('Part removed and returned to inventory.');
+      await loadData();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h2>
+            {user?.role === 'CUSTOMER'
+              ? 'Vehicle Service Progress & History'
+              : 'Vehicle Service Management'}
+          </h2>
+          <p className="page-subtitle">
+            Track inspection, diagnosis, repair notes, labor hours, and parts used
+          </p>
+        </div>
+      </div>
+
+      {error && <div className="alert alert-error">{error}</div>}
+      {message && <div className="alert alert-success">{message}</div>}
+
+      <div className="card">
+        <h3 className="card-title">Service Records</h3>
+        {loading ? (
+          <p>Loading service records...</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Vehicle</th>
+                  <th>Service</th>
+                  <th>Technician</th>
+                  <th>Reservation</th>
+                  <th>Service Workflow</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {services.length === 0 ? (
+                  <tr>
+                    <td colSpan={7}>No service appointments found.</td>
+                  </tr>
+                ) : (
+                  services.map((s) => (
+                    <tr key={s.appointmentId}>
+                      <td>#{s.appointmentId}</td>
+                      <td>
+                        <strong>{s.vehicle?.plateNumber}</strong>{' '}
+                        {s.vehicle?.make} {s.vehicle?.model}
+                      </td>
+                      <td>{s.serviceType?.serviceName}</td>
+                      <td>{s.technician?.user?.fullName || 'Unassigned'}</td>
+                      <td>
+                        <StatusBadge status={s.status} />
+                      </td>
+                      <td>
+                        <StatusBadge status={s.serviceProgress} />
+                      </td>
+                      <td>
+                        <div className="actions-row">
+                          {canEdit && s.serviceProgress === null && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => handleStartIntake(s)}
+                            >
+                              Start Intake
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => syncSelected(s)}
+                          >
+                            {canEdit ? 'Manage' : 'View Details'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {selected && (
+        <div className="card">
+          <div className="page-header">
+            <h3 className="card-title" style={{ margin: 0 }}>
+              Service Details — Appointment #{selected.appointmentId} (
+              {selected.vehicle?.plateNumber})
+            </h3>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setSelected(null)}
+            >
+              Close
+            </button>
+          </div>
+
+          {canEdit && selected.serviceProgress !== 'RELEASED' ? (
+            <form onSubmit={handleSaveService}>
+              <div className="form-grid">
+                <div className="form-group">
+                  <label>
+                    Service Stage (Current: {selected.serviceProgress || 'Not started'})
+                  </label>
+                  <select
+                    value={serviceProgress}
+                    onChange={(e) =>
+                      setServiceProgress(e.target.value as ServiceProgress)
+                    }
+                  >
+                    <option value={selected.serviceProgress || ''}>
+                      Keep Current ({selected.serviceProgress || 'None'})
+                    </option>
+                    {(
+                      NEXT_STAGE_OPTIONS[selected.serviceProgress || 'NONE'] || []
+                    ).map((opt) => (
+                      <option key={opt} value={opt}>
+                        Advance to: {opt.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Odometer Reading (km)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={odometerReading}
+                    onChange={(e) => setOdometerReading(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Labor Hours</label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    min={0}
+                    value={laborHours}
+                    onChange={(e) => setLaborHours(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="form-group">
+                <label>Inspection Notes</label>
+                <textarea
+                  rows={2}
+                  value={inspectionNotes}
+                  onChange={(e) => setInspectionNotes(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label>Diagnosis</label>
+                <textarea
+                  rows={2}
+                  value={diagnosis}
+                  onChange={(e) => setDiagnosis(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label>Repair Notes</label>
+                <textarea
+                  rows={2}
+                  value={repairNotes}
+                  onChange={(e) => setRepairNotes(e.target.value)}
+                />
+              </div>
+              <button type="submit" className="btn btn-primary">
+                Save Service Update
+              </button>
+            </form>
+          ) : (
+            <div style={{ fontSize: 14 }}>
+              <p>
+                <strong>Progress:</strong>{' '}
+                <StatusBadge status={selected.serviceProgress} />
+              </p>
+              <p>
+                <strong>Odometer:</strong>{' '}
+                {selected.odometerReading?.toLocaleString() ?? 'N/A'} km |{' '}
+                <strong>Labor Hours:</strong> {selected.laborHours ?? 'N/A'}
+              </p>
+              <p>
+                <strong>Inspection:</strong> {selected.inspectionNotes || '—'}
+              </p>
+              <p>
+                <strong>Diagnosis:</strong> {selected.diagnosis || '—'}
+              </p>
+              <p>
+                <strong>Repair Notes:</strong> {selected.repairNotes || '—'}
+              </p>
+            </div>
+          )}
+
+          <hr style={{ border: 0, borderTop: '1px solid #e2e8f0', margin: '18px 0' }} />
+          <h4>Parts Used</h4>
+          {selected.appointmentItems && selected.appointmentItems.length > 0 ? (
+            <table>
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Part</th>
+                  <th>Qty</th>
+                  <th>Unit Cost</th>
+                  <th>Subtotal</th>
+                  {canEdit && <th>Action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {selected.appointmentItems.map((pi) => (
+                  <tr key={`${pi.appointmentId}-${pi.itemId}`}>
+                    <td>{pi.inventoryItem?.sku}</td>
+                    <td>{pi.inventoryItem?.itemName}</td>
+                    <td>{pi.quantityUsed}</td>
+                    <td>₱{Number(pi.unitCostAtUse).toLocaleString()}</td>
+                    <td>
+                      ₱{(Number(pi.quantityUsed) * Number(pi.unitCostAtUse)).toLocaleString()}
+                    </td>
+                    {canEdit && (
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => handleRemovePart(pi.itemId)}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p style={{ fontSize: 13, color: '#64748b' }}>No parts recorded.</p>
+          )}
+
+          {canEdit &&
+            selected.serviceProgress !== 'RELEASED' &&
+            !selected.invoice && (
+              <form
+                onSubmit={handleAddPart}
+                style={{ marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap' }}
+              >
+                <select
+                  required
+                  style={{ maxWidth: 320 }}
+                  value={partItemId}
+                  onChange={(e) => setPartItemId(e.target.value)}
+                >
+                  <option value="">Select inventory item...</option>
+                  {inventory.map((item) => (
+                    <option key={item.itemId} value={item.itemId}>
+                      {item.sku} — {item.itemName} (Stock: {item.quantityInStock}{' '}
+                      {item.unitOfMeasure})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={0.01}
+                  step="0.01"
+                  required
+                  style={{ maxWidth: 110 }}
+                  value={partQty}
+                  onChange={(e) => setPartQty(Number(e.target.value))}
+                />
+                <button type="submit" className="btn btn-secondary">
+                  Add Part Used
+                </button>
+              </form>
+            )}
+        </div>
+      )}
+    </div>
+  );
+};
