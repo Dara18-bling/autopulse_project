@@ -27,13 +27,19 @@ export class TechniciansController {
   constructor(private readonly techniciansService: TechniciansService) {}
 
   @Get()
-  findAll(@Query() query: QueryTechniciansDto) {
-    return this.techniciansService.findAll(query);
+  findAll(
+    @Query() query: QueryTechniciansDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.techniciansService.findAll(query, currentUser);
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.techniciansService.findOne(id);
+  findOne(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.techniciansService.findOne(id, currentUser);
   }
 
   @Get(':id/availability')

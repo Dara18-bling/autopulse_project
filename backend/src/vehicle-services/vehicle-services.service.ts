@@ -15,6 +15,7 @@ import {
   ServiceProgress,
   UserRole,
 } from '../common/enums/autopulse.enums';
+import { protectUserContacts } from '../common/utils/user-privacy';
 import { InventoryItem } from '../inventory/entities/inventory-item.entity';
 import { InventoryTransaction } from '../inventory/entities/inventory-transaction.entity';
 import { Appointment } from '../reservations/entities/appointment.entity';
@@ -74,6 +75,20 @@ export class VehicleServicesService {
     throw new ForbiddenException(
       'Only the assigned technician or a workshop manager may update this service record.',
     );
+  }
+
+  private assertCostOverrideAllowed(
+    dto: { unitCostAtUse?: number },
+    currentUser: AuthenticatedUser,
+  ) {
+    if (
+      dto.unitCostAtUse !== undefined &&
+      currentUser.role !== UserRole.WORKSHOP_MANAGER
+    ) {
+      throw new ForbiddenException(
+        'Only a workshop manager may override part costs.',
+      );
+    }
   }
 
   private assertReadAccess(appt: Appointment, currentUser: AuthenticatedUser) {
@@ -147,7 +162,7 @@ export class VehicleServicesService {
 
     const [data, total] = await qb.getManyAndCount();
     return {
-      data,
+      data: protectUserContacts(data, currentUser),
       meta: {
         total,
         page,
@@ -178,7 +193,7 @@ export class VehicleServicesService {
     }
 
     this.assertReadAccess(appt, currentUser);
-    return appt;
+    return protectUserContacts(appt, currentUser);
   }
 
   async startService(
@@ -364,6 +379,7 @@ export class VehicleServicesService {
     dto: AddAppointmentItemDto,
     currentUser: AuthenticatedUser,
   ) {
+    this.assertCostOverrideAllowed(dto, currentUser);
     return this.dataSource.transaction(async (manager) => {
       const appt = await manager.findOne(Appointment, {
         where: { appointmentId },
@@ -449,6 +465,7 @@ export class VehicleServicesService {
     dto: UpdateAppointmentItemDto,
     currentUser: AuthenticatedUser,
   ) {
+    this.assertCostOverrideAllowed(dto, currentUser);
     return this.dataSource.transaction(async (manager) => {
       const appt = await manager.findOne(Appointment, {
         where: { appointmentId },

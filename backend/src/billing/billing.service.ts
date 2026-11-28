@@ -14,6 +14,7 @@ import {
   ServiceProgress,
   UserRole,
 } from '../common/enums/autopulse.enums';
+import { protectUserContacts } from '../common/utils/user-privacy';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { Appointment } from '../reservations/entities/appointment.entity';
 import { AppointmentItem } from '../vehicle-services/entities/appointment-item.entity';
@@ -171,7 +172,10 @@ export class BillingService {
 
     const [items, total] = await qb.getManyAndCount();
     return {
-      data: items.map((inv) => this.withComputedBalances(inv)),
+      data: protectUserContacts(
+        items.map((inv) => this.withComputedBalances(inv)),
+        currentUser,
+      ),
       meta: {
         total,
         page,
@@ -208,7 +212,7 @@ export class BillingService {
       );
     }
 
-    return this.withComputedBalances(invoice);
+    return protectUserContacts(this.withComputedBalances(invoice), currentUser);
   }
 
   async updateInvoice(
@@ -402,7 +406,7 @@ export class BillingService {
 
     const [data, total] = await qb.getManyAndCount();
     return {
-      data,
+      data: protectUserContacts(data, currentUser),
       meta: {
         total,
         page,

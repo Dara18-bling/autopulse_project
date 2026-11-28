@@ -86,7 +86,10 @@ export class InventoryController {
 
   @Roles(UserRole.WORKSHOP_MANAGER, UserRole.TECHNICIAN)
   @Get('inventory-transactions')
-  findTransactions(@Query() query: QueryInventoryTransactionsDto) {
-    return this.inventoryService.findTransactions(query);
+  findTransactions(
+    @Query() query: QueryInventoryTransactionsDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.inventoryService.findTransactions(query, currentUser);
   }
 }

@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { InventoryTransactionType } from '../common/enums/autopulse.enums';
+import { protectUserContacts } from '../common/utils/user-privacy';
 import { Appointment } from '../reservations/entities/appointment.entity';
 import { AppointmentItem } from '../vehicle-services/entities/appointment-item.entity';
 import { CreateInventoryItemDto } from './dto/create-inventory-item.dto';
@@ -291,7 +292,10 @@ export class InventoryService {
     };
   }
 
-  async findTransactions(query: QueryInventoryTransactionsDto) {
+  async findTransactions(
+    query: QueryInventoryTransactionsDto,
+    currentUser: AuthenticatedUser,
+  ) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
 
@@ -322,7 +326,7 @@ export class InventoryService {
 
     const [data, total] = await qb.getManyAndCount();
     return {
-      data,
+      data: protectUserContacts(data, currentUser),
       meta: {
         total,
         page,

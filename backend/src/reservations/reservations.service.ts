@@ -13,6 +13,7 @@ import {
   TechnicianAvailability,
   UserRole,
 } from '../common/enums/autopulse.enums';
+import { protectUserContacts } from '../common/utils/user-privacy';
 import { ServiceType } from '../service-types/entities/service-type.entity';
 import { Technician } from '../technicians/entities/technician.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
@@ -319,7 +320,7 @@ export class ReservationsService {
 
     const [data, total] = await qb.getManyAndCount();
     return {
-      data,
+      data: protectUserContacts(data, currentUser),
       meta: {
         total,
         page,
@@ -365,7 +366,7 @@ export class ReservationsService {
       );
     }
 
-    return appt;
+    return protectUserContacts(appt, currentUser);
   }
 
   async update(
@@ -404,6 +405,16 @@ export class ReservationsService {
       ) {
         throw new ForbiddenException(
           'Customers may only cancel their own appointments.',
+        );
+      }
+      if (
+        appt.status === AppointmentStatus.CONFIRMED &&
+        (dto.serviceTypeId !== undefined ||
+          dto.scheduledStart !== undefined ||
+          dto.customerNotes !== undefined)
+      ) {
+        throw new ForbiddenException(
+          'A confirmed appointment can only be cancelled by the customer.',
         );
       }
     }

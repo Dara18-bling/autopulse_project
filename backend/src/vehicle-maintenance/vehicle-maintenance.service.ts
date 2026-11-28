@@ -14,6 +14,7 @@ import {
   ReminderType,
   UserRole,
 } from '../common/enums/autopulse.enums';
+import { protectUserContacts } from '../common/utils/user-privacy';
 import { Appointment } from '../reservations/entities/appointment.entity';
 import { ServiceType } from '../service-types/entities/service-type.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
@@ -36,6 +37,48 @@ export class VehicleMaintenanceService {
     @InjectRepository(Appointment)
     private readonly appointmentRepository: Repository<Appointment>,
   ) {}
+
+  private async getAssignedVehicleIds(technicianId?: number | null) {
+    if (!technicianId) {
+      return [];
+    }
+    const appointments = await this.appointmentRepository.find({
+      where: { technicianId },
+      select: { vehicleId: true },
+    });
+    return [...new Set(appointments.map((appointment) => appointment.vehicleId))];
+  }
+
+  private async assertVehicleAccess(
+    vehicleId: number,
+    currentUser: AuthenticatedUser,
+  ) {
+    const vehicle = await this.vehicleRepository.findOne({
+      where: { vehicleId },
+    });
+    if (!vehicle) {
+      throw new NotFoundException(`Vehicle #${vehicleId} not found.`);
+    }
+    if (
+      currentUser.role === UserRole.CUSTOMER &&
+      vehicle.ownerUserId !== currentUser.userId
+    ) {
+      throw new ForbiddenException(
+        'You can only access reminders for your own vehicles.',
+      );
+    }
+    if (currentUser.role === UserRole.TECHNICIAN) {
+      const assignedVehicleIds = await this.getAssignedVehicleIds(
+        currentUser.technicianId,
+      );
+      if (!assignedVehicleIds.includes(vehicleId)) {
+        throw new ForbiddenException(
+          'You can only access reminders for vehicles assigned to you.',
+        );
+      }
+    }
+    return vehicle;
+  }
 
   private addMonthsToIsoDate(baseDate: Date, months: number): string {
     const next = new Date(baseDate.getTime());
@@ -101,13 +144,11 @@ export class VehicleMaintenanceService {
     return { dueDate, dueMileage };
   }
 
-  async create(dto: CreateMaintenanceReminderDto) {
-    const vehicle = await this.vehicleRepository.findOne({
-      where: { vehicleId: dto.vehicleId },
-    });
-    if (!vehicle) {
-      throw new NotFoundException(`Vehicle #${dto.vehicleId} not found.`);
-    }
+  async create(
+    dto: CreateMaintenanceReminderDto,
+    currentUser: AuthenticatedUser,
+  ) {
+    const vehicle = await this.assertVehicleAccess(dto.vehicleId, currentUser);
 
     const serviceType = await this.serviceTypeRepository.findOne({
       where: { serviceTypeId: dto.serviceTypeId },
@@ -171,10 +212,11 @@ export class VehicleMaintenanceService {
       referenceMileage?: number;
       referenceDate?: Date;
     },
+    currentUser?: AuthenticatedUser,
   ) {
-    const vehicle = await this.vehicleRepository.findOne({
-      where: { vehicleId },
-    });
+    const vehicle = currentUser
+      ? await this.assertVehicleAccess(vehicleId, currentUser)
+      : await this.vehicleRepository.findOne({ where: { vehicleId } });
     if (!vehicle) {
       throw new NotFoundException(`Vehicle #${vehicleId} not found.`);
     }
@@ -295,6 +337,19 @@ export class VehicleMaintenanceService {
       qb.andWhere('vehicle.ownerUserId = :ownerUserId', {
         ownerUserId: currentUser.userId,
       });
+    } else if (currentUser.role === UserRole.TECHNICIAN) {
+      const assignedVehicleIds = await this.getAssignedVehicleIds(
+        currentUser.technicianId,
+      );
+      if (assignedVehicleIds.length === 0) {
+        return {
+          data: [],
+          meta: { total: 0, page, limit, totalPages: 1 },
+        };
+      }
+      qb.andWhere('vehicle.vehicleId IN (:...assignedVehicleIds)', {
+        assignedVehicleIds,
+      });
     }
 
     if (query.vehicleId) {
@@ -335,7 +390,7 @@ export class VehicleMaintenanceService {
     });
 
     return {
-      data: enriched,
+      data: protectUserContacts(enriched, currentUser),
       meta: {
         total,
         page,
@@ -364,8 +419,18 @@ export class VehicleMaintenanceService {
         'You can only view maintenance reminders for your own vehicles.',
       );
     }
+    if (currentUser.role === UserRole.TECHNICIAN) {
+      const assignedVehicleIds = await this.getAssignedVehicleIds(
+        currentUser.technicianId,
+      );
+      if (!assignedVehicleIds.includes(reminder.vehicleId)) {
+        throw new ForbiddenException(
+          'You can only view reminders for vehicles assigned to you.',
+        );
+      }
+    }
 
-    return reminder;
+    return protectUserContacts(reminder, currentUser);
   }
 
   async update(
@@ -444,6 +509,16 @@ export class VehicleMaintenanceService {
         'You can only view maintenance history for your own vehicles.',
       );
     }
+    if (currentUser.role === UserRole.TECHNICIAN) {
+      const assignedVehicleIds = await this.getAssignedVehicleIds(
+        currentUser.technicianId,
+      );
+      if (!assignedVehicleIds.includes(vehicleId)) {
+        throw new ForbiddenException(
+          'You can only view history for vehicles assigned to you.',
+        );
+      }
+    }
 
     const completedServices = await this.appointmentRepository.find({
       where: {
@@ -466,10 +541,13 @@ export class VehicleMaintenanceService {
       order: { dueDate: 'ASC', dueMileage: 'ASC' },
     });
 
-    return {
-      vehicle,
-      completedServices,
-      reminders,
-    };
+    return protectUserContacts(
+      {
+        vehicle,
+        completedServices,
+        reminders,
+      },
+      currentUser,
+    );
   }
 }

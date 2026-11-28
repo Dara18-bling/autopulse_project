@@ -49,15 +49,25 @@ export class VehicleMaintenanceController {
   @Roles(UserRole.WORKSHOP_MANAGER, UserRole.TECHNICIAN)
   @Post('maintenance-reminders')
   @HttpCode(HttpStatus.CREATED)
-  create(@Body() dto: CreateMaintenanceReminderDto) {
-    return this.maintenanceService.create(dto);
+  create(
+    @Body() dto: CreateMaintenanceReminderDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.maintenanceService.create(dto, currentUser);
   }
 
   @Roles(UserRole.WORKSHOP_MANAGER, UserRole.TECHNICIAN)
   @Post('maintenance-reminders/generate/:vehicleId')
   @HttpCode(HttpStatus.CREATED)
-  generateForVehicle(@Param('vehicleId', ParseIntPipe) vehicleId: number) {
-    return this.maintenanceService.generateForVehicle(vehicleId);
+  generateForVehicle(
+    @Param('vehicleId', ParseIntPipe) vehicleId: number,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.maintenanceService.generateForVehicle(
+      vehicleId,
+      undefined,
+      currentUser,
+    );
   }
 
   @Patch('maintenance-reminders/:id')

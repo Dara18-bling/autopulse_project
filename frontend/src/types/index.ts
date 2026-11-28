@@ -40,8 +40,8 @@ export interface Technician {
 export interface UserAccount {
   userId: number;
   fullName: string;
-  email: string;
-  phoneNumber: string | null;
+  email?: string;
+  phoneNumber?: string | null;
   role: UserRole;
   accountStatus: AccountStatus;
   createdAt: string;

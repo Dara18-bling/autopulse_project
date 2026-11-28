@@ -30,6 +30,36 @@ export class UsersService {
     return rest;
   }
 
+  private async assertActiveManagerRemains(
+    target: UserAccount,
+    nextRole: UserRole = target.role,
+    nextStatus: AccountStatus = target.accountStatus,
+  ) {
+    const losesManagerPrivileges =
+      target.role === UserRole.WORKSHOP_MANAGER &&
+      (nextRole !== UserRole.WORKSHOP_MANAGER ||
+        nextStatus !== AccountStatus.ACTIVE);
+    if (!losesManagerPrivileges) {
+      return;
+    }
+
+    const activeManagers = await this.userRepository.count({
+      where: {
+        role: UserRole.WORKSHOP_MANAGER,
+        accountStatus: AccountStatus.ACTIVE,
+      },
+    });
+    const targetIsActiveManager =
+      target.role === UserRole.WORKSHOP_MANAGER &&
+      target.accountStatus === AccountStatus.ACTIVE;
+
+    if (activeManagers - (targetIsActiveManager ? 1 : 0) < 1) {
+      throw new ConflictException(
+        'At least one active workshop manager must remain.',
+      );
+    }
+  }
+
   async create(dto: CreateUserDto) {
     const normalizedEmail = dto.email.trim().toLowerCase();
     const existing = await this.userRepository.findOne({
@@ -116,6 +146,15 @@ export class UsersService {
       throw new ForbiddenException('You can only update your own account.');
     }
 
+    if (
+      currentUser.userId === userId &&
+      (dto.role !== undefined || dto.accountStatus !== undefined)
+    ) {
+      throw new ForbiddenException(
+        'You cannot change your own role or account status.',
+      );
+    }
+
     if (!isManager && (dto.role !== undefined || dto.accountStatus !== undefined)) {
       throw new ForbiddenException(
         'Only a Workshop Manager may change user roles or account status.',
@@ -125,6 +164,14 @@ export class UsersService {
     const user = await this.userRepository.findOne({ where: { userId } });
     if (!user) {
       throw new NotFoundException(`Account #${userId} not found.`);
+    }
+
+    if (dto.role !== undefined || dto.accountStatus !== undefined) {
+      await this.assertActiveManagerRemains(
+        user,
+        dto.role ?? user.role,
+        dto.accountStatus ?? user.accountStatus,
+      );
     }
 
     if (dto.email !== undefined) {
@@ -165,12 +212,9 @@ export class UsersService {
     dto: UpdateAccountStatusDto,
     currentUser: AuthenticatedUser,
   ) {
-    if (
-      currentUser.userId === userId &&
-      dto.accountStatus !== AccountStatus.ACTIVE
-    ) {
+    if (currentUser.userId === userId) {
       throw new BadRequestException(
-        'You cannot disable or deactivate your own active manager account.',
+        'You cannot change your own account status.',
       );
     }
 
@@ -178,6 +222,12 @@ export class UsersService {
     if (!user) {
       throw new NotFoundException(`Account #${userId} not found.`);
     }
+
+    await this.assertActiveManagerRemains(
+      user,
+      user.role,
+      dto.accountStatus,
+    );
 
     user.accountStatus = dto.accountStatus;
     const saved = await this.userRepository.save(user);
@@ -194,6 +244,7 @@ export class UsersService {
       throw new NotFoundException(`Account #${userId} not found.`);
     }
 
+    await this.assertActiveManagerRemains(user);
     await this.userRepository.remove(user);
   }
 }

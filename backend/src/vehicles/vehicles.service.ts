@@ -9,6 +9,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { UserRole } from '../common/enums/autopulse.enums';
+import { protectUserContacts } from '../common/utils/user-privacy';
+import { Appointment } from '../reservations/entities/appointment.entity';
 import { UserAccount } from '../users/entities/user-account.entity';
 import { CreateVehicleDto } from './dto/create-vehicle.dto';
 import { QueryVehiclesDto } from './dto/query-vehicles.dto';
@@ -22,7 +24,20 @@ export class VehiclesService {
     private readonly vehicleRepository: Repository<Vehicle>,
     @InjectRepository(UserAccount)
     private readonly userRepository: Repository<UserAccount>,
+    @InjectRepository(Appointment)
+    private readonly appointmentRepository: Repository<Appointment>,
   ) {}
+
+  private async getAssignedVehicleIds(technicianId?: number | null) {
+    if (!technicianId) {
+      return [];
+    }
+    const appointments = await this.appointmentRepository.find({
+      where: { technicianId },
+      select: { vehicleId: true },
+    });
+    return [...new Set(appointments.map((appointment) => appointment.vehicleId))];
+  }
 
   async create(dto: CreateVehicleDto, currentUser: AuthenticatedUser) {
     const ownerUserId =
@@ -83,6 +98,19 @@ export class VehiclesService {
       qb.andWhere('vehicle.ownerUserId = :ownerUserId', {
         ownerUserId: currentUser.userId,
       });
+    } else if (currentUser.role === UserRole.TECHNICIAN) {
+      const assignedVehicleIds = await this.getAssignedVehicleIds(
+        currentUser.technicianId,
+      );
+      if (assignedVehicleIds.length === 0) {
+        return {
+          data: [],
+          meta: { total: 0, page, limit, totalPages: 1 },
+        };
+      }
+      qb.andWhere('vehicle.vehicleId IN (:...assignedVehicleIds)', {
+        assignedVehicleIds,
+      });
     } else if (query.ownerUserId) {
       qb.andWhere('vehicle.ownerUserId = :ownerUserId', {
         ownerUserId: query.ownerUserId,
@@ -109,7 +137,7 @@ export class VehiclesService {
 
     const [data, total] = await qb.getManyAndCount();
     return {
-      data,
+      data: protectUserContacts(data, currentUser),
       meta: {
         total,
         page,
@@ -135,7 +163,18 @@ export class VehiclesService {
       throw new ForbiddenException('You can only access your own vehicles.');
     }
 
-    return vehicle;
+    if (currentUser.role === UserRole.TECHNICIAN) {
+      const assignedVehicleIds = await this.getAssignedVehicleIds(
+        currentUser.technicianId,
+      );
+      if (!assignedVehicleIds.includes(vehicle.vehicleId)) {
+        throw new ForbiddenException(
+          'You can only access vehicles assigned to you.',
+        );
+      }
+    }
+
+    return protectUserContacts(vehicle, currentUser);
   }
 
   async update(
@@ -144,6 +183,10 @@ export class VehiclesService {
     currentUser: AuthenticatedUser,
   ) {
     const vehicle = await this.findOne(vehicleId, currentUser);
+
+    if (currentUser.role === UserRole.TECHNICIAN) {
+      throw new ForbiddenException('Technicians cannot modify vehicle records.');
+    }
 
     if (
       currentUser.role === UserRole.CUSTOMER &&
@@ -224,6 +267,9 @@ export class VehiclesService {
 
   async remove(vehicleId: number, currentUser: AuthenticatedUser) {
     const vehicle = await this.findOne(vehicleId, currentUser);
+    if (currentUser.role === UserRole.TECHNICIAN) {
+      throw new ForbiddenException('Technicians cannot delete vehicles.');
+    }
     if (
       currentUser.role !== UserRole.WORKSHOP_MANAGER &&
       vehicle.ownerUserId !== currentUser.userId

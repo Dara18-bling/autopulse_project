@@ -13,6 +13,7 @@ import {
   TechnicianAvailability,
   UserRole,
 } from '../common/enums/autopulse.enums';
+import { protectUserContacts } from '../common/utils/user-privacy';
 import { Appointment } from '../reservations/entities/appointment.entity';
 import { UserAccount } from '../users/entities/user-account.entity';
 import { CreateTechnicianDto } from './dto/create-technician.dto';
@@ -77,7 +78,10 @@ export class TechniciansService {
     });
   }
 
-  async findAll(query: QueryTechniciansDto) {
+  async findAll(
+    query: QueryTechniciansDto,
+    currentUser?: AuthenticatedUser,
+  ) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
 
@@ -103,7 +107,7 @@ export class TechniciansService {
 
     const [data, total] = await qb.getManyAndCount();
     return {
-      data,
+      data: currentUser ? protectUserContacts(data, currentUser) : data,
       meta: {
         total,
         page,
@@ -113,7 +117,7 @@ export class TechniciansService {
     };
   }
 
-  async findOne(technicianId: number) {
+  async findOne(technicianId: number, currentUser?: AuthenticatedUser) {
     const tech = await this.technicianRepository.findOne({
       where: { technicianId },
       relations: ['user'],
@@ -121,7 +125,7 @@ export class TechniciansService {
     if (!tech) {
       throw new NotFoundException(`Technician #${technicianId} not found.`);
     }
-    return tech;
+    return currentUser ? protectUserContacts(tech, currentUser) : tech;
   }
 
   async getAvailability(technicianId: number, dateStr?: string) {

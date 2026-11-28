@@ -52,7 +52,7 @@ export class VehiclesController {
     return this.vehiclesService.create(dto, currentUser);
   }
 
-  @Roles(UserRole.CUSTOMER, UserRole.WORKSHOP_MANAGER, UserRole.TECHNICIAN)
+  @Roles(UserRole.CUSTOMER, UserRole.WORKSHOP_MANAGER)
   @Patch(':id')
   update(
     @Param('id', ParseIntPipe) id: number,
