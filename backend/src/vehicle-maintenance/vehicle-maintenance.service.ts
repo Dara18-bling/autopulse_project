@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import {
   AppointmentStatus,
@@ -36,6 +36,7 @@ export class VehicleMaintenanceService {
     private readonly serviceTypeRepository: Repository<ServiceType>,
     @InjectRepository(Appointment)
     private readonly appointmentRepository: Repository<Appointment>,
+    private readonly dataSource: DataSource,
   ) {}
 
   private async getAssignedVehicleIds(technicianId?: number | null) {
@@ -49,15 +50,13 @@ export class VehicleMaintenanceService {
     return [...new Set(appointments.map((appointment) => appointment.vehicleId))];
   }
 
-  private async assertVehicleAccess(
-    vehicleId: number,
-    currentUser: AuthenticatedUser,
+  private async assertVehicleAccessFor(
+    vehicle: Vehicle,
+    currentUser?: AuthenticatedUser,
+    manager?: EntityManager,
   ) {
-    const vehicle = await this.vehicleRepository.findOne({
-      where: { vehicleId },
-    });
-    if (!vehicle) {
-      throw new NotFoundException(`Vehicle #${vehicleId} not found.`);
+    if (!currentUser) {
+      return;
     }
     if (
       currentUser.role === UserRole.CUSTOMER &&
@@ -68,15 +67,37 @@ export class VehicleMaintenanceService {
       );
     }
     if (currentUser.role === UserRole.TECHNICIAN) {
-      const assignedVehicleIds = await this.getAssignedVehicleIds(
-        currentUser.technicianId,
-      );
-      if (!assignedVehicleIds.includes(vehicleId)) {
+      const repository = manager
+        ? manager.getRepository(Appointment)
+        : this.appointmentRepository;
+      const appointments = currentUser.technicianId
+        ? await repository.find({
+            where: { technicianId: currentUser.technicianId },
+            select: { vehicleId: true },
+          })
+        : [];
+      const assignedVehicleIds = [
+        ...new Set(appointments.map((appointment) => appointment.vehicleId)),
+      ];
+      if (!assignedVehicleIds.includes(vehicle.vehicleId)) {
         throw new ForbiddenException(
           'You can only access reminders for vehicles assigned to you.',
         );
       }
     }
+  }
+
+  private async assertVehicleAccess(
+    vehicleId: number,
+    currentUser: AuthenticatedUser,
+  ) {
+    const vehicle = await this.vehicleRepository.findOne({
+      where: { vehicleId },
+    });
+    if (!vehicle) {
+      throw new NotFoundException(`Vehicle #${vehicleId} not found.`);
+    }
+    await this.assertVehicleAccessFor(vehicle, currentUser);
     return vehicle;
   }
 
@@ -148,55 +169,64 @@ export class VehicleMaintenanceService {
     dto: CreateMaintenanceReminderDto,
     currentUser: AuthenticatedUser,
   ) {
-    const vehicle = await this.assertVehicleAccess(dto.vehicleId, currentUser);
+    return this.dataSource.transaction(async (manager) => {
+      const vehicle = await manager.findOne(Vehicle, {
+        where: { vehicleId: dto.vehicleId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!vehicle) {
+        throw new NotFoundException(`Vehicle #${dto.vehicleId} not found.`);
+      }
+      await this.assertVehicleAccessFor(vehicle, currentUser, manager);
 
-    const serviceType = await this.serviceTypeRepository.findOne({
-      where: { serviceTypeId: dto.serviceTypeId },
-    });
-    if (!serviceType) {
-      throw new NotFoundException(
-        `Service type #${dto.serviceTypeId} not found.`,
+      const serviceType = await manager.findOne(ServiceType, {
+        where: { serviceTypeId: dto.serviceTypeId },
+      });
+      if (!serviceType) {
+        throw new NotFoundException(
+          `Service type #${dto.serviceTypeId} not found.`,
+        );
+      }
+
+      const activeDuplicate = await manager.findOne(MaintenanceReminder, {
+        where: {
+          vehicleId: dto.vehicleId,
+          serviceTypeId: dto.serviceTypeId,
+          status: In([ReminderStatus.PENDING, ReminderStatus.SENT]),
+        },
+      });
+      if (activeDuplicate) {
+        throw new ConflictException(
+          `An active maintenance reminder already exists for vehicle #${dto.vehicleId} and service "${serviceType.serviceName}".`,
+        );
+      }
+
+      const { dueDate, dueMileage } = this.resolveRuleBasedTargets(
+        dto.reminderType,
+        vehicle.currentMileage,
+        new Date(),
+        serviceType,
+        dto.dueDate,
+        dto.dueMileage,
       );
-    }
 
-    const activeDuplicate = await this.reminderRepository.findOne({
-      where: {
-        vehicleId: dto.vehicleId,
-        serviceTypeId: dto.serviceTypeId,
-        status: In([ReminderStatus.PENDING, ReminderStatus.SENT]),
-      },
-    });
-    if (activeDuplicate) {
-      throw new ConflictException(
-        `An active maintenance reminder already exists for vehicle #${dto.vehicleId} and service "${serviceType.serviceName}".`,
-      );
-    }
+      const status = dto.status ?? ReminderStatus.PENDING;
+      const reminder = manager.create(MaintenanceReminder, {
+        vehicleId: vehicle.vehicleId,
+        serviceTypeId: serviceType.serviceTypeId,
+        reminderType: dto.reminderType,
+        dueDate,
+        dueMileage,
+        status,
+        notificationSentAt: status === ReminderStatus.SENT ? new Date() : null,
+        notes: dto.notes?.trim() || null,
+      });
 
-    const { dueDate, dueMileage } = this.resolveRuleBasedTargets(
-      dto.reminderType,
-      vehicle.currentMileage,
-      new Date(),
-      serviceType,
-      dto.dueDate,
-      dto.dueMileage,
-    );
-
-    const status = dto.status ?? ReminderStatus.PENDING;
-    const reminder = this.reminderRepository.create({
-      vehicleId: vehicle.vehicleId,
-      serviceTypeId: serviceType.serviceTypeId,
-      reminderType: dto.reminderType,
-      dueDate,
-      dueMileage,
-      status,
-      notificationSentAt: status === ReminderStatus.SENT ? new Date() : null,
-      notes: dto.notes?.trim() || null,
-    });
-
-    const saved = await this.reminderRepository.save(reminder);
-    return this.reminderRepository.findOne({
-      where: { reminderId: saved.reminderId },
-      relations: ['vehicle', 'serviceType'],
+      const saved = await manager.save(MaintenanceReminder, reminder);
+      return manager.findOne(MaintenanceReminder, {
+        where: { reminderId: saved.reminderId },
+        relations: ['vehicle', 'serviceType'],
+      });
     });
   }
 
@@ -214,111 +244,129 @@ export class VehicleMaintenanceService {
     },
     currentUser?: AuthenticatedUser,
   ) {
-    const vehicle = currentUser
-      ? await this.assertVehicleAccess(vehicleId, currentUser)
-      : await this.vehicleRepository.findOne({ where: { vehicleId } });
-    if (!vehicle) {
-      throw new NotFoundException(`Vehicle #${vehicleId} not found.`);
-    }
-
-    const serviceTypes = options?.onlyServiceTypeId
-      ? await this.serviceTypeRepository.find({
-          where: { serviceTypeId: options.onlyServiceTypeId, isActive: true },
-        })
-      : await this.serviceTypeRepository.find({ where: { isActive: true } });
-
-    const created: MaintenanceReminder[] = [];
-
-    for (const serviceType of serviceTypes) {
-      const hasKm = Boolean(serviceType.recommendedIntervalKm);
-      const hasMonths = Boolean(serviceType.recommendedIntervalMonths);
-      if (!hasKm && !hasMonths) {
-        continue;
+    return this.dataSource.transaction(async (manager) => {
+      const vehicle = await manager.findOne(Vehicle, {
+        where: { vehicleId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!vehicle) {
+        throw new NotFoundException(`Vehicle #${vehicleId} not found.`);
       }
+      await this.assertVehicleAccessFor(vehicle, currentUser, manager);
 
-      const existingActive = await this.reminderRepository.findOne({
-        where: {
+      const serviceTypeRepository = manager.getRepository(ServiceType);
+      const reminderRepository = manager.getRepository(MaintenanceReminder);
+      const appointmentRepository = manager.getRepository(Appointment);
+
+      const serviceTypes = options?.onlyServiceTypeId
+        ? await serviceTypeRepository.find({
+            where: { serviceTypeId: options.onlyServiceTypeId, isActive: true },
+          })
+        : await serviceTypeRepository.find({ where: { isActive: true } });
+
+      const created: MaintenanceReminder[] = [];
+
+      for (const serviceType of serviceTypes) {
+        const hasKm = Boolean(serviceType.recommendedIntervalKm);
+        const hasMonths = Boolean(serviceType.recommendedIntervalMonths);
+        if (!hasKm && !hasMonths) {
+          continue;
+        }
+
+        const existingActive = await reminderRepository.findOne({
+          where: {
+            vehicleId,
+            serviceTypeId: serviceType.serviceTypeId,
+            status: In([ReminderStatus.PENDING, ReminderStatus.SENT]),
+          },
+        });
+        if (existingActive) {
+          continue;
+        }
+
+        const lastCompleted = await appointmentRepository.findOne({
+          where: {
+            vehicleId,
+            serviceTypeId: serviceType.serviceTypeId,
+            status: AppointmentStatus.COMPLETED,
+          },
+          order: { dateCompleted: 'DESC', appointmentId: 'DESC' },
+        });
+
+        const baseMileage =
+          options?.referenceMileage ??
+          lastCompleted?.odometerReading ??
+          vehicle.currentMileage;
+        const baseDate =
+          options?.referenceDate ??
+          lastCompleted?.dateCompleted ??
+          lastCompleted?.scheduledEnd ??
+          new Date();
+
+        const reminderType =
+          hasKm && hasMonths
+            ? ReminderType.DATE_AND_MILEAGE
+            : hasKm
+              ? ReminderType.MILEAGE
+              : ReminderType.DATE;
+
+        const dueDate = hasMonths
+          ? this.addMonthsToIsoDate(
+              baseDate,
+              serviceType.recommendedIntervalMonths!,
+            )
+          : null;
+        const dueMileage = hasKm
+          ? baseMileage + serviceType.recommendedIntervalKm!
+          : null;
+
+        const reminder = reminderRepository.create({
           vehicleId,
           serviceTypeId: serviceType.serviceTypeId,
-          status: In([ReminderStatus.PENDING, ReminderStatus.SENT]),
-        },
-      });
-      if (existingActive) {
-        continue;
+          reminderType,
+          dueDate,
+          dueMileage,
+          status: ReminderStatus.PENDING,
+          notes: `Rule-based schedule from ${baseMileage.toLocaleString()} km (${baseDate.toISOString().slice(0, 10)}).`,
+        });
+
+        const saved = await reminderRepository.save(reminder);
+        created.push(saved);
       }
 
-      const lastCompleted = await this.appointmentRepository.findOne({
-        where: {
-          vehicleId,
-          serviceTypeId: serviceType.serviceTypeId,
-          status: AppointmentStatus.COMPLETED,
-        },
-        order: { dateCompleted: 'DESC', appointmentId: 'DESC' },
-      });
-
-      const baseMileage =
-        options?.referenceMileage ??
-        lastCompleted?.odometerReading ??
-        vehicle.currentMileage;
-      const baseDate =
-        options?.referenceDate ??
-        lastCompleted?.dateCompleted ??
-        lastCompleted?.scheduledEnd ??
-        new Date();
-
-      const reminderType =
-        hasKm && hasMonths
-          ? ReminderType.DATE_AND_MILEAGE
-          : hasKm
-            ? ReminderType.MILEAGE
-            : ReminderType.DATE;
-
-      const dueDate = hasMonths
-        ? this.addMonthsToIsoDate(baseDate, serviceType.recommendedIntervalMonths!)
-        : null;
-      const dueMileage = hasKm
-        ? baseMileage + serviceType.recommendedIntervalKm!
-        : null;
-
-      const reminder = this.reminderRepository.create({
+      return {
         vehicleId,
-        serviceTypeId: serviceType.serviceTypeId,
-        reminderType,
-        dueDate,
-        dueMileage,
-        status: ReminderStatus.PENDING,
-        notes: `Rule-based schedule from ${baseMileage.toLocaleString()} km (${baseDate.toISOString().slice(0, 10)}).`,
-      });
-
-      const saved = await this.reminderRepository.save(reminder);
-      created.push(saved);
-    }
-
-    return {
-      vehicleId,
-      currentMileage: vehicle.currentMileage,
-      createdCount: created.length,
-      createdReminders: created,
-    };
+        currentMileage: vehicle.currentMileage,
+        createdCount: created.length,
+        createdReminders: created,
+      };
+    });
   }
 
   async markMatchingRemindersCompleted(
     vehicleId: number,
     serviceTypeId: number,
   ) {
-    const active = await this.reminderRepository.find({
-      where: {
-        vehicleId,
-        serviceTypeId,
-        status: In([ReminderStatus.PENDING, ReminderStatus.SENT]),
-      },
-    });
-    if (active.length === 0) return;
+    return this.dataSource.transaction(async (manager) => {
+      await manager.findOne(Vehicle, {
+        where: { vehicleId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const repository = manager.getRepository(MaintenanceReminder);
+      const active = await repository.find({
+        where: {
+          vehicleId,
+          serviceTypeId,
+          status: In([ReminderStatus.PENDING, ReminderStatus.SENT]),
+        },
+      });
+      if (active.length === 0) return;
 
-    for (const r of active) {
-      r.status = ReminderStatus.COMPLETED;
-    }
-    await this.reminderRepository.save(active);
+      for (const reminder of active) {
+        reminder.status = ReminderStatus.COMPLETED;
+      }
+      await repository.save(active);
+    });
   }
 
   async findAll(

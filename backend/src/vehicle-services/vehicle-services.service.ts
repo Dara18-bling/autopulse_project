@@ -384,6 +384,7 @@ export class VehicleServicesService {
       const appt = await manager.findOne(Appointment, {
         where: { appointmentId },
         relations: ['invoice'],
+        lock: { mode: 'pessimistic_write' },
       });
       if (!appt) {
         throw new NotFoundException(`Appointment #${appointmentId} not found.`);
@@ -470,6 +471,7 @@ export class VehicleServicesService {
       const appt = await manager.findOne(Appointment, {
         where: { appointmentId },
         relations: ['invoice'],
+        lock: { mode: 'pessimistic_write' },
       });
       if (!appt) {
         throw new NotFoundException(`Appointment #${appointmentId} not found.`);
@@ -573,6 +575,7 @@ export class VehicleServicesService {
       const appt = await manager.findOne(Appointment, {
         where: { appointmentId },
         relations: ['invoice'],
+        lock: { mode: 'pessimistic_write' },
       });
       if (!appt) {
         throw new NotFoundException(`Appointment #${appointmentId} not found.`);

@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, QueryRunner, Repository } from 'typeorm';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { InventoryTransactionType } from '../common/enums/autopulse.enums';
 import { protectUserContacts } from '../common/utils/user-privacy';
@@ -33,46 +33,80 @@ export class InventoryService {
     private readonly dataSource: DataSource,
   ) {}
 
+  private skuLockName(sku: string) {
+    return `autopulse:inventory-sku:${sku}`;
+  }
+
+  private async withSkuLock<T>(sku: string, work: () => Promise<T>): Promise<T> {
+    const runner: QueryRunner = this.dataSource.createQueryRunner();
+    await runner.connect();
+    let acquired = false;
+    try {
+      const rows = (await runner.query(
+        'SELECT GET_LOCK(?, 10) AS acquired',
+        [this.skuLockName(sku)],
+      )) as Array<{ acquired: number }>;
+      if (Number(rows[0]?.acquired) !== 1) {
+        throw new ConflictException(
+          `SKU "${sku}" is currently locked by another operation. Try again shortly.`,
+        );
+      }
+      acquired = true;
+      return await work();
+    } finally {
+      if (acquired) {
+        await runner
+          .query('SELECT RELEASE_LOCK(?)', [this.skuLockName(sku)])
+          .catch(() => undefined);
+      }
+      await runner.release();
+    }
+  }
+
   async create(dto: CreateInventoryItemDto, currentUser: AuthenticatedUser) {
     const sku = dto.sku.trim().toUpperCase();
-    const existing = await this.itemRepository.findOne({ where: { sku } });
-    if (existing) {
-      throw new ConflictException(`SKU "${sku}" already exists.`);
-    }
-
     const initialQty = Number(dto.quantityInStock ?? 0);
 
-    return this.dataSource.transaction(async (manager) => {
-      const item = manager.create(InventoryItem, {
-        sku,
-        itemName: dto.itemName.trim(),
-        category: dto.category.trim(),
-        description: dto.description?.trim() || null,
-        quantityInStock: initialQty,
-        unitOfMeasure: dto.unitOfMeasure.trim(),
-        reorderLevel: Number(dto.reorderLevel ?? 0),
-        unitCost: Number(dto.unitCost),
-        supplierName: dto.supplierName?.trim() || null,
-        isActive: dto.isActive ?? true,
-      });
-
-      const saved = await manager.save(InventoryItem, item);
-
-      if (initialQty > 0) {
-        const tx = manager.create(InventoryTransaction, {
-          itemId: saved.itemId,
-          transactionType: InventoryTransactionType.INCOMING,
-          quantity: initialQty,
-          transactionDate: new Date(),
-          responsibleUserId: currentUser.userId,
-          appointmentId: null,
-          notes: 'Initial stock entry upon item creation.',
+    return this.withSkuLock(sku, () =>
+      this.dataSource.transaction(async (manager) => {
+        const existing = await manager.findOne(InventoryItem, {
+          where: { sku },
         });
-        await manager.save(InventoryTransaction, tx);
-      }
+        if (existing) {
+          throw new ConflictException(`SKU "${sku}" already exists.`);
+        }
 
-      return saved;
-    });
+        const item = manager.create(InventoryItem, {
+          sku,
+          itemName: dto.itemName.trim(),
+          category: dto.category.trim(),
+          description: dto.description?.trim() || null,
+          quantityInStock: initialQty,
+          unitOfMeasure: dto.unitOfMeasure.trim(),
+          reorderLevel: Number(dto.reorderLevel ?? 0),
+          unitCost: Number(dto.unitCost),
+          supplierName: dto.supplierName?.trim() || null,
+          isActive: dto.isActive ?? true,
+        });
+
+        const saved = await manager.save(InventoryItem, item);
+
+        if (initialQty > 0) {
+          const tx = manager.create(InventoryTransaction, {
+            itemId: saved.itemId,
+            transactionType: InventoryTransactionType.INCOMING,
+            quantity: initialQty,
+            transactionDate: new Date(),
+            responsibleUserId: currentUser.userId,
+            appointmentId: null,
+            notes: 'Initial stock entry upon item creation.',
+          });
+          await manager.save(InventoryTransaction, tx);
+        }
+
+        return saved;
+      }),
+    );
   }
 
   async findAll(query: QueryInventoryItemsDto) {
@@ -139,43 +173,59 @@ export class InventoryService {
   }
 
   async update(itemId: number, dto: UpdateInventoryItemDto) {
-    const item = await this.findOne(itemId);
-
-    if (dto.sku !== undefined) {
-      const nextSku = dto.sku.trim().toUpperCase();
-      if (nextSku !== item.sku) {
-        const existing = await this.itemRepository.findOne({
-          where: { sku: nextSku },
-        });
-        if (existing) {
-          throw new ConflictException(`SKU "${nextSku}" already exists.`);
-        }
-        item.sku = nextSku;
+    return this.dataSource.transaction(async (manager) => {
+      const item = await manager.findOne(InventoryItem, {
+        where: { itemId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!item) {
+        throw new NotFoundException(`Inventory item #${itemId} not found.`);
       }
-    }
 
-    if (dto.itemName !== undefined) item.itemName = dto.itemName.trim();
-    if (dto.category !== undefined) item.category = dto.category.trim();
-    if (dto.description !== undefined) {
-      item.description = dto.description?.trim() || null;
-    }
-    if (dto.unitOfMeasure !== undefined) {
-      item.unitOfMeasure = dto.unitOfMeasure.trim();
-    }
-    if (dto.reorderLevel !== undefined) {
-      item.reorderLevel = Number(dto.reorderLevel);
-    }
-    if (dto.unitCost !== undefined) {
-      item.unitCost = Number(dto.unitCost);
-    }
-    if (dto.supplierName !== undefined) {
-      item.supplierName = dto.supplierName?.trim() || null;
-    }
-    if (dto.isActive !== undefined) {
-      item.isActive = dto.isActive;
-    }
+      const apply = async () => {
+        if (dto.sku !== undefined) {
+          const nextSku = dto.sku.trim().toUpperCase();
+          if (nextSku !== item.sku) {
+            const existing = await manager.findOne(InventoryItem, {
+              where: { sku: nextSku },
+            });
+            if (existing) {
+              throw new ConflictException(`SKU "${nextSku}" already exists.`);
+            }
+            item.sku = nextSku;
+          }
+        }
 
-    return this.itemRepository.save(item);
+        if (dto.itemName !== undefined) item.itemName = dto.itemName.trim();
+        if (dto.category !== undefined) item.category = dto.category.trim();
+        if (dto.description !== undefined) {
+          item.description = dto.description?.trim() || null;
+        }
+        if (dto.unitOfMeasure !== undefined) {
+          item.unitOfMeasure = dto.unitOfMeasure.trim();
+        }
+        if (dto.reorderLevel !== undefined) {
+          item.reorderLevel = Number(dto.reorderLevel);
+        }
+        if (dto.unitCost !== undefined) {
+          item.unitCost = Number(dto.unitCost);
+        }
+        if (dto.supplierName !== undefined) {
+          item.supplierName = dto.supplierName?.trim() || null;
+        }
+        if (dto.isActive !== undefined) {
+          item.isActive = dto.isActive;
+        }
+
+        return manager.save(InventoryItem, item);
+      };
+
+      const nextSku = dto.sku?.trim().toUpperCase();
+      if (nextSku && nextSku !== item.sku) {
+        return this.withSkuLock(nextSku, apply);
+      }
+      return apply();
+    });
   }
 
   async recordStockMovement(

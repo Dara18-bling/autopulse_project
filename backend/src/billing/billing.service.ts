@@ -27,6 +27,17 @@ import {
 import { Invoice } from './entities/invoice.entity';
 import { Payment } from './entities/payment.entity';
 
+const INVOICE_DETAIL_RELATIONS: string[] = [
+  'appointment',
+  'appointment.customer',
+  'appointment.vehicle',
+  'appointment.serviceType',
+  'appointment.appointmentItems',
+  'appointment.appointmentItems.inventoryItem',
+  'payments',
+  'payments.recordedBy',
+];
+
 @Injectable()
 export class BillingService {
   constructor(
@@ -62,6 +73,7 @@ export class BillingService {
       const appt = await manager.findOne(Appointment, {
         where: { appointmentId: dto.appointmentId },
         relations: ['serviceType', 'appointmentItems', 'invoice'],
+        lock: { mode: 'pessimistic_write' },
       });
       if (!appt) {
         throw new NotFoundException(
@@ -120,15 +132,7 @@ export class BillingService {
       const saved = await manager.save(Invoice, invoice);
       const full = await manager.findOne(Invoice, {
         where: { invoiceId: saved.invoiceId },
-        relations: [
-          'appointment',
-          'appointment.customer',
-          'appointment.vehicle',
-          'appointment.serviceType',
-          'appointment.appointmentItems',
-          'appointment.appointmentItems.inventoryItem',
-          'payments',
-        ],
+        relations: INVOICE_DETAIL_RELATIONS,
       });
       return this.withComputedBalances(full!);
     });
@@ -188,16 +192,7 @@ export class BillingService {
   async findOneInvoice(invoiceId: number, currentUser: AuthenticatedUser) {
     const invoice = await this.invoiceRepository.findOne({
       where: { invoiceId },
-      relations: [
-        'appointment',
-        'appointment.customer',
-        'appointment.vehicle',
-        'appointment.serviceType',
-        'appointment.appointmentItems',
-        'appointment.appointmentItems.inventoryItem',
-        'payments',
-        'payments.recordedBy',
-      ],
+      relations: INVOICE_DETAIL_RELATIONS,
     });
     if (!invoice) {
       throw new NotFoundException(`Invoice #${invoiceId} not found.`);
@@ -292,7 +287,14 @@ export class BillingService {
       }
 
       await manager.save(Invoice, invoice);
-      return this.findOneInvoice(invoiceId, currentUser);
+      const full = await manager.findOne(Invoice, {
+        where: { invoiceId },
+        relations: INVOICE_DETAIL_RELATIONS,
+      });
+      return protectUserContacts(
+        this.withComputedBalances(full!),
+        currentUser,
+      );
     });
   }
 
@@ -372,9 +374,16 @@ export class BillingService {
 
       await manager.save(Invoice, invoice);
 
+      const full = await manager.findOne(Invoice, {
+        where: { invoiceId },
+        relations: INVOICE_DETAIL_RELATIONS,
+      });
       return {
         payment: savedPayment,
-        invoice: await this.findOneInvoice(invoiceId, currentUser),
+        invoice: protectUserContacts(
+          this.withComputedBalances(full!),
+          currentUser,
+        ),
       };
     });
   }

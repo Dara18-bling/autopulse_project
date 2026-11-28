@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import {
   AppointmentStatus,
@@ -23,6 +23,17 @@ import { QueryAppointmentsDto } from './dto/query-appointments.dto';
 import { UpdateAppointmentDto } from './dto/update-appointment.dto';
 import { Appointment } from './entities/appointment.entity';
 
+const APPOINTMENT_DETAIL_RELATIONS: string[] = [
+  'customer',
+  'vehicle',
+  'serviceType',
+  'technician',
+  'technician.user',
+  'appointmentItems',
+  'appointmentItems.inventoryItem',
+  'invoice',
+];
+
 @Injectable()
 export class ReservationsService {
   constructor(
@@ -34,6 +45,7 @@ export class ReservationsService {
     private readonly serviceTypeRepository: Repository<ServiceType>,
     @InjectRepository(Technician)
     private readonly technicianRepository: Repository<Technician>,
+    private readonly dataSource: DataSource,
   ) {}
 
   private parseAndValidateStart(scheduledStartStr: string): Date {
@@ -58,8 +70,12 @@ export class ReservationsService {
     start: Date,
     end: Date,
     excludeAppointmentId?: number,
+    manager?: EntityManager,
   ) {
-    const qb = this.appointmentRepository
+    const repository = manager
+      ? manager.getRepository(Appointment)
+      : this.appointmentRepository;
+    const qb = repository
       .createQueryBuilder('appt')
       .where('appt.vehicleId = :vehicleId', { vehicleId })
       .andWhere('appt.status != :cancelled', {
@@ -87,11 +103,18 @@ export class ReservationsService {
     start: Date,
     end: Date,
     excludeAppointmentId?: number,
+    manager?: EntityManager,
   ): Promise<Technician> {
-    const tech = await this.technicianRepository.findOne({
-      where: { technicianId },
-      relations: ['user'],
-    });
+    const tech = manager
+      ? await manager.findOne(Technician, {
+          where: { technicianId },
+          relations: ['user'],
+          lock: { mode: 'pessimistic_write' },
+        })
+      : await this.technicianRepository.findOne({
+          where: { technicianId },
+          relations: ['user'],
+        });
     if (!tech) {
       throw new NotFoundException(`Technician #${technicianId} not found.`);
     }
@@ -101,7 +124,10 @@ export class ReservationsService {
       );
     }
 
-    const qb = this.appointmentRepository
+    const repository = manager
+      ? manager.getRepository(Appointment)
+      : this.appointmentRepository;
+    const qb = repository
       .createQueryBuilder('appt')
       .where('appt.technicianId = :technicianId', { technicianId })
       .andWhere('appt.status != :cancelled', {
@@ -205,65 +231,86 @@ export class ReservationsService {
   }
 
   async create(dto: CreateAppointmentDto, currentUser: AuthenticatedUser) {
-    const vehicle = await this.vehicleRepository.findOne({
-      where: { vehicleId: dto.vehicleId },
-    });
-    if (!vehicle) {
-      throw new NotFoundException(`Vehicle #${dto.vehicleId} not found.`);
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const vehicle = await manager.findOne(Vehicle, {
+        where: { vehicleId: dto.vehicleId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!vehicle) {
+        throw new NotFoundException(`Vehicle #${dto.vehicleId} not found.`);
+      }
 
-    if (
-      currentUser.role === UserRole.CUSTOMER &&
-      vehicle.ownerUserId !== currentUser.userId
-    ) {
-      throw new ForbiddenException(
-        'Customers can only reserve appointments for their own registered vehicles.',
-      );
-    }
-
-    const serviceType = await this.serviceTypeRepository.findOne({
-      where: { serviceTypeId: dto.serviceTypeId },
-    });
-    if (!serviceType) {
-      throw new NotFoundException(`Service type #${dto.serviceTypeId} not found.`);
-    }
-    if (!serviceType.isActive) {
-      throw new BadRequestException(
-        `Service type "${serviceType.serviceName}" is currently inactive.`,
-      );
-    }
-
-    const start = this.parseAndValidateStart(dto.scheduledStart);
-    const end = this.computeEnd(start, serviceType.estimatedDuration);
-
-    await this.ensureNoVehicleOverlap(vehicle.vehicleId, start, end);
-
-    let technicianId: number | null = null;
-    if (dto.technicianId !== undefined) {
-      if (currentUser.role !== UserRole.WORKSHOP_MANAGER) {
+      if (
+        currentUser.role === UserRole.CUSTOMER &&
+        vehicle.ownerUserId !== currentUser.userId
+      ) {
         throw new ForbiddenException(
-          'Only a Workshop Manager may assign technicians directly.',
+          'Customers can only reserve appointments for their own registered vehicles.',
         );
       }
-      await this.ensureTechnicianAvailable(dto.technicianId, start, end);
-      technicianId = dto.technicianId;
-    }
 
-    const appointment = this.appointmentRepository.create({
-      customerUserId: vehicle.ownerUserId,
-      vehicleId: vehicle.vehicleId,
-      serviceTypeId: serviceType.serviceTypeId,
-      technicianId,
-      scheduledStart: start,
-      scheduledEnd: end,
-      status: technicianId
-        ? AppointmentStatus.CONFIRMED
-        : AppointmentStatus.PENDING,
-      customerNotes: dto.customerNotes?.trim() || null,
+      const serviceType = await manager.findOne(ServiceType, {
+        where: { serviceTypeId: dto.serviceTypeId },
+      });
+      if (!serviceType) {
+        throw new NotFoundException(
+          `Service type #${dto.serviceTypeId} not found.`,
+        );
+      }
+      if (!serviceType.isActive) {
+        throw new BadRequestException(
+          `Service type "${serviceType.serviceName}" is currently inactive.`,
+        );
+      }
+
+      const start = this.parseAndValidateStart(dto.scheduledStart);
+      const end = this.computeEnd(start, serviceType.estimatedDuration);
+
+      await this.ensureNoVehicleOverlap(
+        vehicle.vehicleId,
+        start,
+        end,
+        undefined,
+        manager,
+      );
+
+      let technicianId: number | null = null;
+      if (dto.technicianId !== undefined) {
+        if (currentUser.role !== UserRole.WORKSHOP_MANAGER) {
+          throw new ForbiddenException(
+            'Only a Workshop Manager may assign technicians directly.',
+          );
+        }
+        await this.ensureTechnicianAvailable(
+          dto.technicianId,
+          start,
+          end,
+          undefined,
+          manager,
+        );
+        technicianId = dto.technicianId;
+      }
+
+      const appointment = manager.create(Appointment, {
+        customerUserId: vehicle.ownerUserId,
+        vehicleId: vehicle.vehicleId,
+        serviceTypeId: serviceType.serviceTypeId,
+        technicianId,
+        scheduledStart: start,
+        scheduledEnd: end,
+        status: technicianId
+          ? AppointmentStatus.CONFIRMED
+          : AppointmentStatus.PENDING,
+        customerNotes: dto.customerNotes?.trim() || null,
+      });
+
+      const saved = await manager.save(Appointment, appointment);
+      const full = await manager.findOne(Appointment, {
+        where: { appointmentId: saved.appointmentId },
+        relations: APPOINTMENT_DETAIL_RELATIONS,
+      });
+      return protectUserContacts(full!, currentUser);
     });
-
-    const saved = await this.appointmentRepository.save(appointment);
-    return this.findOne(saved.appointmentId, currentUser);
   }
 
   async findAll(query: QueryAppointmentsDto, currentUser: AuthenticatedUser) {
@@ -330,24 +377,10 @@ export class ReservationsService {
     };
   }
 
-  async findOne(appointmentId: number, currentUser: AuthenticatedUser) {
-    const appt = await this.appointmentRepository.findOne({
-      where: { appointmentId },
-      relations: [
-        'customer',
-        'vehicle',
-        'serviceType',
-        'technician',
-        'technician.user',
-        'appointmentItems',
-        'appointmentItems.inventoryItem',
-        'invoice',
-      ],
-    });
-    if (!appt) {
-      throw new NotFoundException(`Appointment #${appointmentId} not found.`);
-    }
-
+  private assertAppointmentAccess(
+    appt: Appointment,
+    currentUser: AuthenticatedUser,
+  ) {
     if (
       currentUser.role === UserRole.CUSTOMER &&
       appt.customerUserId !== currentUser.userId
@@ -356,7 +389,6 @@ export class ReservationsService {
         'You do not have permission to view this appointment.',
       );
     }
-
     if (
       currentUser.role === UserRole.TECHNICIAN &&
       appt.technicianId !== currentUser.technicianId
@@ -365,7 +397,18 @@ export class ReservationsService {
         'Technicians may only view appointments assigned to them.',
       );
     }
+  }
 
+  async findOne(appointmentId: number, currentUser: AuthenticatedUser) {
+    const appt = await this.appointmentRepository.findOne({
+      where: { appointmentId },
+      relations: APPOINTMENT_DETAIL_RELATIONS,
+    });
+    if (!appt) {
+      throw new NotFoundException(`Appointment #${appointmentId} not found.`);
+    }
+
+    this.assertAppointmentAccess(appt, currentUser);
     return protectUserContacts(appt, currentUser);
   }
 
@@ -374,135 +417,171 @@ export class ReservationsService {
     dto: UpdateAppointmentDto,
     currentUser: AuthenticatedUser,
   ) {
-    const appt = await this.findOne(appointmentId, currentUser);
-
-    if (
-      appt.status === AppointmentStatus.COMPLETED ||
-      appt.status === AppointmentStatus.CANCELLED
-    ) {
-      throw new ConflictException(
-        `Appointment #${appointmentId} is already ${appt.status} and cannot be modified.`,
-      );
-    }
-
-    const isManager = currentUser.role === UserRole.WORKSHOP_MANAGER;
-
-    if (!isManager) {
-      if (currentUser.role !== UserRole.CUSTOMER) {
-        throw new ForbiddenException(
-          'Use the vehicle-services endpoint to update repair progress.',
-        );
-      }
-
-      if (dto.technicianId !== undefined) {
-        throw new ForbiddenException(
-          'Customers cannot assign or change technicians.',
-        );
-      }
-      if (
-        dto.status !== undefined &&
-        dto.status !== AppointmentStatus.CANCELLED
-      ) {
-        throw new ForbiddenException(
-          'Customers may only cancel their own appointments.',
-        );
-      }
-      if (
-        appt.status === AppointmentStatus.CONFIRMED &&
-        (dto.serviceTypeId !== undefined ||
-          dto.scheduledStart !== undefined ||
-          dto.customerNotes !== undefined)
-      ) {
-        throw new ForbiddenException(
-          'A confirmed appointment can only be cancelled by the customer.',
-        );
-      }
-    }
-
-    let nextServiceType = appt.serviceType;
-    if (dto.serviceTypeId !== undefined && dto.serviceTypeId !== appt.serviceTypeId) {
-      const foundService = await this.serviceTypeRepository.findOne({
-        where: { serviceTypeId: dto.serviceTypeId },
+    return this.dataSource.transaction(async (manager) => {
+      const appt = await manager.findOne(Appointment, {
+        where: { appointmentId },
+        relations: ['serviceType', 'invoice'],
+        lock: { mode: 'pessimistic_write' },
       });
-      if (!foundService || !foundService.isActive) {
-        throw new NotFoundException(
-          `Active service type #${dto.serviceTypeId} not found.`,
+      if (!appt) {
+        throw new NotFoundException(`Appointment #${appointmentId} not found.`);
+      }
+
+      this.assertAppointmentAccess(appt, currentUser);
+
+      if (
+        appt.status === AppointmentStatus.COMPLETED ||
+        appt.status === AppointmentStatus.CANCELLED
+      ) {
+        throw new ConflictException(
+          `Appointment #${appointmentId} is already ${appt.status} and cannot be modified.`,
         );
       }
-      nextServiceType = foundService;
-      appt.serviceTypeId = foundService.serviceTypeId;
-    }
 
-    let nextStart = appt.scheduledStart;
-    let nextEnd = appt.scheduledEnd;
-    if (dto.scheduledStart !== undefined || dto.serviceTypeId !== undefined) {
-      nextStart = dto.scheduledStart
-        ? this.parseAndValidateStart(dto.scheduledStart)
-        : appt.scheduledStart;
-      nextEnd = this.computeEnd(nextStart, nextServiceType.estimatedDuration);
-      await this.ensureNoVehicleOverlap(
-        appt.vehicleId,
-        nextStart,
-        nextEnd,
-        appt.appointmentId,
-      );
-      appt.scheduledStart = nextStart;
-      appt.scheduledEnd = nextEnd;
-    }
+      const isManager = currentUser.role === UserRole.WORKSHOP_MANAGER;
 
-    if (isManager && dto.technicianId !== undefined) {
-      if (dto.technicianId === null) {
-        appt.technicianId = null;
-      } else {
-        await this.ensureTechnicianAvailable(
-          dto.technicianId,
+      if (!isManager) {
+        if (currentUser.role !== UserRole.CUSTOMER) {
+          throw new ForbiddenException(
+            'Use the vehicle-services endpoint to update repair progress.',
+          );
+        }
+
+        if (dto.technicianId !== undefined) {
+          throw new ForbiddenException(
+            'Customers cannot assign or change technicians.',
+          );
+        }
+        if (
+          dto.status !== undefined &&
+          dto.status !== AppointmentStatus.CANCELLED
+        ) {
+          throw new ForbiddenException(
+            'Customers may only cancel their own appointments.',
+          );
+        }
+        if (
+          appt.status === AppointmentStatus.CONFIRMED &&
+          (dto.serviceTypeId !== undefined ||
+            dto.scheduledStart !== undefined ||
+            dto.customerNotes !== undefined)
+        ) {
+          throw new ForbiddenException(
+            'A confirmed appointment can only be cancelled by the customer.',
+          );
+        }
+      }
+
+      let nextServiceType = appt.serviceType;
+      if (
+        dto.serviceTypeId !== undefined &&
+        dto.serviceTypeId !== appt.serviceTypeId
+      ) {
+        const foundService = await manager.findOne(ServiceType, {
+          where: { serviceTypeId: dto.serviceTypeId },
+        });
+        if (!foundService || !foundService.isActive) {
+          throw new NotFoundException(
+            `Active service type #${dto.serviceTypeId} not found.`,
+          );
+        }
+        nextServiceType = foundService;
+        appt.serviceTypeId = foundService.serviceTypeId;
+      }
+
+      let nextStart = appt.scheduledStart;
+      let nextEnd = appt.scheduledEnd;
+      if (dto.scheduledStart !== undefined || dto.serviceTypeId !== undefined) {
+        nextStart = dto.scheduledStart
+          ? this.parseAndValidateStart(dto.scheduledStart)
+          : appt.scheduledStart;
+        nextEnd = this.computeEnd(nextStart, nextServiceType.estimatedDuration);
+        await this.ensureNoVehicleOverlap(
+          appt.vehicleId,
           nextStart,
           nextEnd,
           appt.appointmentId,
+          manager,
         );
-        appt.technicianId = dto.technicianId;
-        if (appt.status === AppointmentStatus.PENDING && dto.status === undefined) {
-          appt.status = AppointmentStatus.CONFIRMED;
-        }
+        appt.scheduledStart = nextStart;
+        appt.scheduledEnd = nextEnd;
       }
-    } else if (
-      appt.technicianId &&
-      (dto.scheduledStart !== undefined || dto.serviceTypeId !== undefined)
-    ) {
-      await this.ensureTechnicianAvailable(
-        appt.technicianId,
-        nextStart,
-        nextEnd,
-        appt.appointmentId,
-      );
-    }
 
-    if (dto.customerNotes !== undefined) {
-      appt.customerNotes = dto.customerNotes?.trim() || null;
-    }
-    if (dto.status !== undefined) {
-      appt.status = dto.status;
-    }
+      if (isManager && dto.technicianId !== undefined) {
+        if (dto.technicianId === null) {
+          appt.technicianId = null;
+        } else {
+          await this.ensureTechnicianAvailable(
+            dto.technicianId,
+            nextStart,
+            nextEnd,
+            appt.appointmentId,
+            manager,
+          );
+          appt.technicianId = dto.technicianId;
+          if (
+            appt.status === AppointmentStatus.PENDING &&
+            dto.status === undefined
+          ) {
+            appt.status = AppointmentStatus.CONFIRMED;
+          }
+        }
+      } else if (
+        appt.technicianId &&
+        (dto.scheduledStart !== undefined || dto.serviceTypeId !== undefined)
+      ) {
+        await this.ensureTechnicianAvailable(
+          appt.technicianId,
+          nextStart,
+          nextEnd,
+          appt.appointmentId,
+          manager,
+        );
+      }
 
-    await this.appointmentRepository.save(appt);
-    return this.findOne(appointmentId, currentUser);
+      if (dto.customerNotes !== undefined) {
+        appt.customerNotes = dto.customerNotes?.trim() || null;
+      }
+      if (dto.status !== undefined) {
+        appt.status = dto.status;
+      }
+
+      await manager.save(Appointment, appt);
+      const full = await manager.findOne(Appointment, {
+        where: { appointmentId },
+        relations: APPOINTMENT_DETAIL_RELATIONS,
+      });
+      return protectUserContacts(full!, currentUser);
+    });
   }
 
   async remove(appointmentId: number, currentUser: AuthenticatedUser) {
-    const appt = await this.findOne(appointmentId, currentUser);
-    if (
-      currentUser.role === UserRole.CUSTOMER &&
-      appt.status !== AppointmentStatus.PENDING
-    ) {
-      throw new ConflictException(
-        'Customers may only delete pending appointments. Cancel confirmed bookings instead.',
-      );
-    }
-    if (appt.serviceProgress !== null || appt.invoice) {
-      throw new ConflictException(
-        'Appointments with service progress or an invoice cannot be deleted.',
-      );
-    }
-    await this.appointmentRepository.remove(appt);
+    return this.dataSource.transaction(async (manager) => {
+      const appt = await manager.findOne(Appointment, {
+        where: { appointmentId },
+        relations: ['invoice'],
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!appt) {
+        throw new NotFoundException(`Appointment #${appointmentId} not found.`);
+      }
+
+      this.assertAppointmentAccess(appt, currentUser);
+
+      if (
+        currentUser.role === UserRole.CUSTOMER &&
+        appt.status !== AppointmentStatus.PENDING
+      ) {
+        throw new ConflictException(
+          'Customers may only delete pending appointments. Cancel confirmed bookings instead.',
+        );
+      }
+      if (appt.serviceProgress !== null || appt.invoice) {
+        throw new ConflictException(
+          'Appointments with service progress or an invoice cannot be deleted.',
+        );
+      }
+      await manager.remove(Appointment, appt);
+    });
   }
 }
