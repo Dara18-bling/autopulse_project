@@ -15,7 +15,7 @@ async function bootstrap() {
     app.use(helmet());
 
     const frontendUrl =
-      configService.get<string>('FRONTEND_URL') || 'http://localhost:5173';
+      configService.get<string>('FRONTEND_URL') || 'http://localhost:8443';
     app.enableCors({
       origin: frontendUrl.split(',').map((o) => o.trim()),
       credentials: true,

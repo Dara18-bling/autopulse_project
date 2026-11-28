@@ -50,6 +50,22 @@ export class BillingService {
     private readonly dataSource: DataSource,
   ) {}
 
+  private computeLaborCost(appt: Appointment, override?: number) {
+    const basePrice = Number(appt.serviceType?.basePrice ?? 0);
+    if (override !== undefined) {
+      return Number(override.toFixed(2));
+    }
+
+    const laborHours = Number(appt.laborHours ?? 0);
+    const estimatedDuration = Number(appt.serviceType?.estimatedDuration ?? 0);
+    if (laborHours <= 0 || estimatedDuration <= 0 || basePrice <= 0) {
+      return Number(basePrice.toFixed(2));
+    }
+
+    const hourlyRate = (basePrice * 60) / estimatedDuration;
+    return Number((laborHours * hourlyRate).toFixed(2));
+  }
+
   private withComputedBalances(invoice: Invoice) {
     const payments = invoice.payments ?? [];
     const amountPaid = Number(
@@ -109,12 +125,7 @@ export class BillingService {
           .toFixed(2),
       );
 
-      const laborCost = Number(
-        (dto.laborCost !== undefined
-          ? dto.laborCost
-          : appt.serviceType.basePrice
-        ).toFixed(2),
-      );
+      const laborCost = this.computeLaborCost(appt, dto.laborCost);
       const totalAmount = Number((laborCost + itemsCost).toFixed(2));
 
       const invoice = manager.create(Invoice, {

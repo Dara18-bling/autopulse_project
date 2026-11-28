@@ -60,6 +60,25 @@ export class VehicleServicesService {
     private readonly dataSource: DataSource,
   ) {}
 
+  private assertOdometerReading(
+    appt: Appointment,
+    reading: number,
+    currentUser: AuthenticatedUser,
+  ) {
+    if (currentUser.role === UserRole.WORKSHOP_MANAGER) {
+      return;
+    }
+    const minimum = Math.max(
+      appt.vehicle.currentMileage,
+      appt.odometerReading ?? 0,
+    );
+    if (reading < minimum) {
+      throw new BadRequestException(
+        `Odometer reading (${reading} km) cannot be less than the recorded mileage (${minimum} km).`,
+      );
+    }
+  }
+
   private assertWriteAccess(
     appt: Appointment,
     currentUser: AuthenticatedUser,
@@ -231,14 +250,7 @@ export class VehicleServicesService {
     }
 
     if (dto.odometerReading !== undefined) {
-      if (
-        dto.odometerReading < appt.vehicle.currentMileage &&
-        currentUser.role !== UserRole.WORKSHOP_MANAGER
-      ) {
-        throw new BadRequestException(
-          `Odometer reading (${dto.odometerReading} km) cannot be less than vehicle current mileage (${appt.vehicle.currentMileage} km).`,
-        );
-      }
+      this.assertOdometerReading(appt, dto.odometerReading, currentUser);
       appt.odometerReading = dto.odometerReading;
       if (dto.odometerReading > appt.vehicle.currentMileage) {
         appt.vehicle.currentMileage = dto.odometerReading;
@@ -266,7 +278,7 @@ export class VehicleServicesService {
   ) {
     const appt = await this.appointmentRepository.findOne({
       where: { appointmentId },
-      relations: ['vehicle', 'serviceType'],
+      relations: ['vehicle', 'serviceType', 'invoice'],
     });
     if (!appt) {
       throw new NotFoundException(
@@ -324,23 +336,23 @@ export class VehicleServicesService {
       appt.repairNotes = dto.repairNotes.trim() || null;
     }
     if (dto.laborHours !== undefined) {
+      if (appt.serviceProgress === null) {
+        throw new ConflictException(
+          'Start service before recording labor hours.',
+        );
+      }
+      if (appt.invoice) {
+        throw new ConflictException(
+          'Labor hours cannot be changed after invoicing.',
+        );
+      }
       appt.laborHours = Number(dto.laborHours);
     }
 
     if (dto.odometerReading !== undefined) {
-      if (
-        dto.odometerReading < appt.vehicle.currentMileage &&
-        currentUser.role !== UserRole.WORKSHOP_MANAGER
-      ) {
-        throw new BadRequestException(
-          `Odometer reading (${dto.odometerReading} km) cannot be less than vehicle current mileage (${appt.vehicle.currentMileage} km).`,
-        );
-      }
+      this.assertOdometerReading(appt, dto.odometerReading, currentUser);
       appt.odometerReading = dto.odometerReading;
-      if (
-        dto.odometerReading > appt.vehicle.currentMileage ||
-        currentUser.role === UserRole.WORKSHOP_MANAGER
-      ) {
+      if (dto.odometerReading > appt.vehicle.currentMileage) {
         appt.vehicle.currentMileage = dto.odometerReading;
         await this.vehicleRepository.save(appt.vehicle);
       }

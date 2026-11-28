@@ -203,14 +203,31 @@ export class VehiclesService {
       throw new ForbiddenException('Customers cannot transfer vehicle ownership.');
     }
 
-    if (
-      dto.currentMileage !== undefined &&
-      dto.currentMileage < vehicle.currentMileage &&
-      currentUser.role === UserRole.CUSTOMER
-    ) {
-      throw new BadRequestException(
-        `Current mileage cannot be decreased below ${vehicle.currentMileage} km without workshop authorization.`,
-      );
+    if (dto.currentMileage !== undefined) {
+      const highestRecorded = await this.appointmentRepository
+        .createQueryBuilder('appointment')
+        .select('MAX(appointment.odometerReading)', 'maxOdometer')
+        .where('appointment.vehicleId = :vehicleId', { vehicleId })
+        .andWhere('appointment.odometerReading IS NOT NULL')
+        .getRawOne<{ maxOdometer: string | null }>();
+      const recordedMileage = Number(highestRecorded?.maxOdometer ?? 0);
+
+      if (
+        currentUser.role === UserRole.WORKSHOP_MANAGER &&
+        dto.currentMileage < recordedMileage
+      ) {
+        throw new BadRequestException(
+          `Current mileage cannot be decreased below the highest recorded odometer reading (${recordedMileage} km).`,
+        );
+      }
+      if (
+        currentUser.role === UserRole.CUSTOMER &&
+        dto.currentMileage < Math.max(vehicle.currentMileage, recordedMileage)
+      ) {
+        throw new BadRequestException(
+          `Current mileage cannot be decreased below ${Math.max(vehicle.currentMileage, recordedMileage)} km without workshop authorization.`,
+        );
+      }
     }
 
     if (dto.plateNumber !== undefined) {

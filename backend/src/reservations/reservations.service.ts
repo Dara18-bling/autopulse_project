@@ -65,6 +65,49 @@ export class ReservationsService {
     return new Date(start.getTime() + durationMinutes * 60_000);
   }
 
+  private timeToMinutes(value: string | null): number | null {
+    if (!value) {
+      return null;
+    }
+    const [hours, minutes, seconds] = value.split(':').map(Number);
+    if (
+      !Number.isFinite(hours) ||
+      !Number.isFinite(minutes) ||
+      !Number.isFinite(seconds)
+    ) {
+      return null;
+    }
+    return hours * 60 + minutes + seconds / 60;
+  }
+
+  private dateToMinutes(value: Date): number {
+    return (
+      value.getUTCHours() * 60 +
+      value.getUTCMinutes() +
+      value.getUTCSeconds() / 60
+    );
+  }
+
+  private assertTechnicianShift(
+    technician: Technician,
+    start: Date,
+    end: Date,
+  ) {
+    const shiftStart = this.timeToMinutes(technician.shiftStart);
+    const shiftEnd = this.timeToMinutes(technician.shiftEnd);
+    if (shiftStart === null || shiftEnd === null || shiftEnd <= shiftStart) {
+      return;
+    }
+    const appointmentStart = this.dateToMinutes(start);
+    const appointmentEnd = this.dateToMinutes(end);
+    if (appointmentStart < shiftStart || appointmentEnd > shiftEnd) {
+      const label = technician.user?.fullName ?? `#${technician.technicianId}`;
+      throw new ConflictException(
+        `Technician ${label} is only available from ${technician.shiftStart} to ${technician.shiftEnd}.`,
+      );
+    }
+  }
+
   private async ensureNoVehicleOverlap(
     vehicleId: number,
     start: Date,
@@ -123,6 +166,7 @@ export class ReservationsService {
         `Technician ${tech.user?.fullName ?? '#' + technicianId} is currently unavailable.`,
       );
     }
+    this.assertTechnicianShift(tech, start, end);
 
     const repository = manager
       ? manager.getRepository(Appointment)
@@ -212,10 +256,20 @@ export class ReservationsService {
       .andWhere('appt.scheduledEnd > :start', { start })
       .getRawMany<{ technicianId: number }>();
 
-    const busyIds = new Set(overlappingTechRows.map((r) => Number(r.technicianId)));
-    const freeTechnicians = activeTechnicians.filter(
-      (t) => !busyIds.has(t.technicianId),
+    const busyIds = new Set(
+      overlappingTechRows.map((r) => Number(r.technicianId)),
     );
+    const freeTechnicians = activeTechnicians.filter((technician) => {
+      if (busyIds.has(technician.technicianId)) {
+        return false;
+      }
+      try {
+        this.assertTechnicianShift(technician, start, end);
+        return true;
+      } catch {
+        return false;
+      }
+    });
 
     return {
       available: freeTechnicians.length > 0,
@@ -439,6 +493,20 @@ export class ReservationsService {
       }
 
       const isManager = currentUser.role === UserRole.WORKSHOP_MANAGER;
+
+      if (dto.status === AppointmentStatus.COMPLETED) {
+        throw new BadRequestException(
+          'Completion must be recorded through the service workflow.',
+        );
+      }
+      if (
+        dto.status === AppointmentStatus.CANCELLED &&
+        appt.serviceProgress !== null
+      ) {
+        throw new ConflictException(
+          'Appointments with service progress cannot be cancelled; use the service workflow.',
+        );
+      }
 
       if (!isManager) {
         if (currentUser.role !== UserRole.CUSTOMER) {
