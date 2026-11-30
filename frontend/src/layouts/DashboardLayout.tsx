@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -12,6 +12,8 @@ import {
   Users,
   Wrench,
   ClipboardList,
+  Menu,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
@@ -89,6 +91,7 @@ const NAV_ITEMS: NavItem[] = [
 export const DashboardLayout: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   if (!user) return null;
 
@@ -106,7 +109,33 @@ export const DashboardLayout: React.FC = () => {
           <h1>AutoPulse</h1>
           <span>Workshop Management</span>
         </div>
-        <nav className="nav-links">
+        <div className="sidebar-actions">
+          <button
+            type="button"
+            className="sidebar-menu-toggle"
+            aria-label={isMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={isMenuOpen}
+            aria-controls="primary-navigation"
+            onClick={() => setIsMenuOpen((open) => !open)}
+          >
+            {isMenuOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
+          <div className="sidebar-footer">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: '100%' }}
+              onClick={handleLogout}
+            >
+              <LogOut size={16} />
+              Sign Out
+            </button>
+          </div>
+        </div>
+        <nav
+          id="primary-navigation"
+          className={`nav-links${isMenuOpen ? ' is-open' : ''}`}
+        >
           {visibleNav.map((item) => (
             <NavLink
               key={item.to}
@@ -114,23 +143,21 @@ export const DashboardLayout: React.FC = () => {
               className={({ isActive }) =>
                 `nav-link${isActive ? ' active' : ''}`
               }
+              onClick={() => setIsMenuOpen(false)}
             >
               {item.icon}
               <span>{item.label}</span>
             </NavLink>
           ))}
-        </nav>
-        <div className="sidebar-footer">
           <button
             type="button"
-            className="btn btn-secondary"
-            style={{ width: '100%' }}
+            className="btn btn-secondary mobile-signout"
             onClick={handleLogout}
           >
             <LogOut size={16} />
             Sign Out
           </button>
-        </div>
+        </nav>
       </aside>
       <div className="main-area">
         <header className="topbar">

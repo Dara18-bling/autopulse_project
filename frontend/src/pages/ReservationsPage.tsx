@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   appointmentsApi,
   serviceTypesApi,
@@ -18,6 +19,8 @@ import {
 
 export const ReservationsPage: React.FC = () => {
   const { user } = useAuth();
+  const location = useLocation();
+  const prefillApplied = useRef(false);
   const isManager = user?.role === 'WORKSHOP_MANAGER';
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -47,6 +50,17 @@ export const ReservationsPage: React.FC = () => {
       setVehicles(vehRes.data);
       setServices(svcRes.data);
       setTechnicians(techRes.data);
+
+      const requestedServiceId = (location.state as { serviceTypeId?: number } | null)
+        ?.serviceTypeId;
+      if (
+        !prefillApplied.current &&
+        requestedServiceId &&
+        svcRes.data.some((service) => service.serviceTypeId === requestedServiceId)
+      ) {
+        setServiceTypeId(String(requestedServiceId));
+        prefillApplied.current = true;
+      }
     } catch (err) {
       setError(extractApiError(err));
     } finally {

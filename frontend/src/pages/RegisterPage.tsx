@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { extractApiError } from '../api/client';
+import { getRoleHomePath } from '../components/ProtectedRoute';
 import { useAuth } from '../context/AuthContext';
 
 export const RegisterPage: React.FC = () => {
-  const { register } = useAuth();
+  const { user, loading, register } = useAuth();
   const navigate = useNavigate();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -13,18 +14,22 @@ export const RegisterPage: React.FC = () => {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  if (!loading && user) {
+    return <Navigate to={getRoleHomePath(user.role)} replace />;
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSubmitting(true);
     try {
-      await register({
+      const registeredUser = await register({
         fullName,
         email,
         phoneNumber: phoneNumber || undefined,
         password,
       });
-      navigate('/dashboard', { replace: true });
+      navigate(getRoleHomePath(registeredUser.role), { replace: true });
     } catch (err) {
       setError(extractApiError(err));
     } finally {
