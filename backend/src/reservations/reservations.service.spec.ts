@@ -17,6 +17,7 @@ describe('ReservationsService', () => {
   let serviceTypeRepository: any;
   let technicianRepository: any;
   let transactionManager: any;
+  let technicianQueryBuilder: any;
 
   const customer: AuthenticatedUser = {
     userId: 2,
@@ -30,17 +31,39 @@ describe('ReservationsService', () => {
     fullName: 'Manager',
     role: UserRole.WORKSHOP_MANAGER,
   };
-  const futureStart = () => new Date(Date.now() + 3_600_000).toISOString();
+  const futureDate = () => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date(Date.now() + 48 * 60 * 60_000));
+    const part = (type: string) => parts.find((entry) => entry.type === type)?.value;
+    return `${part('year')}-${part('month')}-${part('day')}`;
+  };
+  const futureStart = () => new Date(`${futureDate()}T10:00:00+08:00`).toISOString();
 
-  const makeQueryBuilder = (overlap: any = null) => {
+  const makeQueryBuilder = (overlap: any = null, rawRows: any[] = []) => {
     const qb: any = {
       where: jest.fn().mockReturnThis(),
       andWhere: jest.fn().mockReturnThis(),
       select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      setLock: jest.fn().mockReturnThis(),
       getOne: jest.fn().mockResolvedValue(overlap),
-      getRawMany: jest.fn().mockResolvedValue([]),
+      getRawMany: jest.fn().mockResolvedValue(rawRows),
     };
     return qb;
+  };
+
+  const availableTechnician = {
+    technicianId: 4,
+    specialization: 'Engine',
+    availabilityStatus: TechnicianAvailability.AVAILABLE,
+    shiftStart: '08:00:00',
+    shiftEnd: '17:00:00',
+    user: { fullName: 'Tech' },
   };
 
   beforeEach(async () => {
@@ -49,9 +72,23 @@ describe('ReservationsService', () => {
     };
     vehicleRepository = { findOne: jest.fn() };
     serviceTypeRepository = { findOne: jest.fn() };
-    technicianRepository = { findOne: jest.fn(), find: jest.fn() };
+    technicianRepository = {
+      findOne: jest.fn(),
+      find: jest.fn().mockResolvedValue([availableTechnician]),
+    };
 
-    const apptManagerRepository = { createQueryBuilder: jest.fn(() => makeQueryBuilder()) };
+    const apptManagerRepository = {
+      createQueryBuilder: jest.fn(() => makeQueryBuilder()),
+    };
+    technicianQueryBuilder = {
+      where: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      setLock: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([availableTechnician]),
+    };
+    const technicianManagerRepository = {
+      createQueryBuilder: jest.fn(() => technicianQueryBuilder),
+    };
     transactionManager = {
       findOne: jest.fn(async (entity: any) => {
         if (entity === Vehicle) {
@@ -74,16 +111,7 @@ describe('ReservationsService', () => {
             isActive: true,
           };
         }
-        if (entity === Technician) {
-          return {
-            technicianId: 4,
-            specialization: 'Engine',
-            availabilityStatus: TechnicianAvailability.AVAILABLE,
-            shiftStart: null,
-            shiftEnd: null,
-            user: { fullName: 'Tech' },
-          };
-        }
+        if (entity === Technician) return availableTechnician;
         return {
           appointmentId: 11,
           status: AppointmentStatus.PENDING,
@@ -104,7 +132,9 @@ describe('ReservationsService', () => {
           },
         };
       }),
-      getRepository: jest.fn(() => apptManagerRepository),
+      getRepository: jest.fn((entity: any) =>
+        entity === Technician ? technicianManagerRepository : apptManagerRepository,
+      ),
       create: jest.fn((_entity: any, value: any) => ({ ...value })),
       save: jest.fn(async (_entity: any, value: any) => ({
         appointmentId: 11,
@@ -160,11 +190,19 @@ describe('ReservationsService', () => {
   });
 
   it('rejects an overlapping technician booking for manager assignment', async () => {
-    const qb = makeQueryBuilder();
-    qb.getOne
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ appointmentId: 99 });
-    transactionManager.getRepository().createQueryBuilder.mockReturnValue(qb);
+    const start = new Date(futureStart());
+    const qb = makeQueryBuilder(null, [
+      {
+        appointmentId: 99,
+        technicianId: 4,
+        vehicleId: 55,
+        scheduledStart: start,
+        scheduledEnd: new Date(start.getTime() + 60 * 60_000),
+      },
+    ]);
+    transactionManager
+      .getRepository(Appointment)
+      .createQueryBuilder.mockReturnValue(qb);
 
     await expect(
       service.create(dto({ technicianId: 4 }), managerUser),
@@ -184,6 +222,7 @@ describe('ReservationsService', () => {
     expect(result.technician).not.toBeNull();
     expect(result.technician!.user!.email).toBeUndefined();
     expect(result.technician!.user!.phoneNumber).toBeUndefined();
+    expect(technicianQueryBuilder.setLock).toHaveBeenCalledWith('pessimistic_write');
   });
 
   it('reports no availability when the requested technician is booked', async () => {
@@ -192,16 +231,18 @@ describe('ReservationsService', () => {
       estimatedDuration: 60,
       isActive: true,
     });
-    technicianRepository.findOne.mockResolvedValue({
-      technicianId: 4,
-      specialization: 'Engine',
-      availabilityStatus: TechnicianAvailability.AVAILABLE,
-      shiftStart: null,
-      shiftEnd: null,
-      user: { fullName: 'Tech' },
-    });
+    technicianRepository.find.mockResolvedValue([availableTechnician]);
+    const start = new Date(futureStart());
     appointmentRepository.createQueryBuilder.mockReturnValue(
-      makeQueryBuilder({ appointmentId: 99 }),
+      makeQueryBuilder(null, [
+        {
+          appointmentId: 99,
+          technicianId: 4,
+          vehicleId: 55,
+          scheduledStart: start,
+          scheduledEnd: new Date(start.getTime() + 60 * 60_000),
+        },
+      ]),
     );
 
     const result = await service.checkAvailability({
@@ -211,5 +252,61 @@ describe('ReservationsService', () => {
     } as any);
     expect(result.available).toBe(false);
     expect(result.technicians).toEqual([]);
+  });
+
+  it('uses service duration and technician capacity for privacy-safe day slots', async () => {
+    const secondTechnician = {
+      ...availableTechnician,
+      technicianId: 5,
+      shiftStart: '09:00:00',
+      shiftEnd: '18:00:00',
+    };
+    serviceTypeRepository.findOne.mockResolvedValue({
+      serviceTypeId: 8,
+      estimatedDuration: 90,
+      isActive: true,
+    });
+    technicianRepository.find.mockResolvedValue([
+      availableTechnician,
+      secondTechnician,
+    ]);
+    const busyStart = new Date(`${futureDate()}T11:00:00+08:00`);
+    const busyEnd = new Date(busyStart.getTime() + 90 * 60_000);
+    appointmentRepository.createQueryBuilder.mockReturnValue(
+      makeQueryBuilder(null, [
+        {
+          appointmentId: 10,
+          technicianId: 4,
+          vehicleId: 20,
+          scheduledStart: busyStart,
+          scheduledEnd: busyEnd,
+        },
+        {
+          appointmentId: 11,
+          technicianId: 5,
+          vehicleId: 21,
+          scheduledStart: busyStart,
+          scheduledEnd: busyEnd,
+        },
+      ]),
+    );
+
+    const slots = await service.getDaySlots(
+      { date: futureDate(), serviceTypeId: 8 } as any,
+      customer,
+    );
+    const openSlot = slots.find(
+      (slot) =>
+        slot.scheduledStart ===
+        new Date(`${futureDate()}T08:00:00+08:00`).toISOString(),
+    );
+    const blockedSlot = slots.find(
+      (slot) => slot.scheduledStart === busyStart.toISOString(),
+    );
+
+    expect(openSlot).toMatchObject({ available: true, reason: 'AVAILABLE' });
+    expect(blockedSlot).toMatchObject({ available: false, reason: 'BOOKED' });
+    expect(blockedSlot).not.toHaveProperty('customer');
+    expect(blockedSlot?.scheduledEnd).toBe(busyEnd.toISOString());
   });
 });

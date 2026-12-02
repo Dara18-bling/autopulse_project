@@ -3,6 +3,11 @@ import { maintenanceApi, usersApi, vehiclesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
+import {
+  OTHER_VEHICLE_OPTION,
+  PHILIPPINE_VEHICLE_MAKES,
+  PHILIPPINE_VEHICLE_MODELS,
+} from '../data/philippineVehicles';
 import { Appointment, MaintenanceReminder, UserAccount, Vehicle } from '../types';
 
 export const VehiclesPage: React.FC = () => {
@@ -15,8 +20,11 @@ export const VehiclesPage: React.FC = () => {
   const [message, setMessage] = useState('');
 
   const [plateNumber, setPlateNumber] = useState('');
+  const [plateLimitReached, setPlateLimitReached] = useState(false);
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
+  const [otherMake, setOtherMake] = useState('');
+  const [otherModel, setOtherModel] = useState('');
   const [year, setYear] = useState(new Date().getFullYear());
   const [chassisNumber, setChassisNumber] = useState('');
   const [currentMileage, setCurrentMileage] = useState(0);
@@ -50,21 +58,53 @@ export const VehiclesPage: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedPlate = plateNumber.trim().toUpperCase();
+    if (normalizedPlate.length < 7) {
+      window.alert('Plate number is too short. Enter exactly 7 alphanumeric characters.');
+      return;
+    }
+    if (normalizedPlate.length > 7) {
+      window.alert('Plate number is too long. Enter exactly 7 alphanumeric characters.');
+      return;
+    }
+    if (!/^[A-Z0-9]{7}$/.test(normalizedPlate)) {
+      window.alert('Plate number can contain letters and numbers only.');
+      return;
+    }
     setError('');
     setMessage('');
     try {
+      const resolvedMake = make === OTHER_VEHICLE_OPTION ? otherMake.trim() : make;
+      const resolvedModel = model === OTHER_VEHICLE_OPTION ? otherModel.trim() : model;
+      const makeIsListed = PHILIPPINE_VEHICLE_MAKES.includes(make);
+      const modelIsListed = (PHILIPPINE_VEHICLE_MODELS[make] ?? []).includes(model);
+      if (!makeIsListed || !resolvedMake) {
+        setError('Choose a listed vehicle make or select Other and enter the make.');
+        return;
+      }
+      if (!resolvedModel || (model !== OTHER_VEHICLE_OPTION && !modelIsListed)) {
+        setError('Choose a model for the selected make or select Other and enter the model.');
+        return;
+      }
+      if (resolvedMake.length > 60 || resolvedModel.length > 60) {
+        setError('Vehicle make and model must each be 60 characters or fewer.');
+        return;
+      }
       await vehiclesApi.create({
         ownerUserId: isManager && ownerUserId ? Number(ownerUserId) : undefined,
-        plateNumber,
-        make,
-        model,
+        plateNumber: plateNumber.trim().toUpperCase(),
+        make: resolvedMake,
+        model: resolvedModel,
         year: Number(year),
         chassisNumber: chassisNumber || undefined,
         currentMileage: Number(currentMileage),
       });
       setPlateNumber('');
+      setPlateLimitReached(false);
       setMake('');
       setModel('');
+      setOtherMake('');
+      setOtherModel('');
       setChassisNumber('');
       setCurrentMileage(0);
       setMessage('Vehicle registered successfully.');
@@ -155,31 +195,94 @@ export const VehiclesPage: React.FC = () => {
               </div>
             )}
             <div className="form-group">
-              <label>Plate Number</label>
+              <label htmlFor="vehicle-plate-number">Plate Number</label>
               <input
+                id="vehicle-plate-number"
                 required
+                inputMode="text"
+                autoCapitalize="characters"
+                aria-describedby="plate-number-help"
                 value={plateNumber}
-                onChange={(e) => setPlateNumber(e.target.value)}
+                onChange={(e) => {
+                  const nextPlate = e.target.value.toUpperCase();
+                  if (nextPlate.length > 7) {
+                    setPlateLimitReached(true);
+                    return;
+                  }
+                  setPlateNumber(nextPlate);
+                  if (nextPlate.length < 7) setPlateLimitReached(false);
+                }}
                 placeholder="ABC1234"
               />
+              <small id="plate-number-help">Enter exactly 7 letters or numbers.</small>
+              {plateLimitReached && (
+                <small role="status" aria-live="polite" style={{ color: '#b42318', display: 'block' }}>
+                  Maximum of 7 characters reached.
+                </small>
+              )}
             </div>
             <div className="form-group">
-              <label>Make</label>
+              <label htmlFor="vehicle-make">Make</label>
               <input
+                id="vehicle-make"
                 required
+                list="vehicle-make-options"
+                autoComplete="off"
+                aria-label="Search vehicle make"
                 value={make}
-                onChange={(e) => setMake(e.target.value)}
-                placeholder="Toyota"
+                onChange={(e) => {
+                  setMake(e.target.value);
+                  setModel('');
+                  setOtherMake('');
+                  setOtherModel('');
+                }}
               />
+              <datalist id="vehicle-make-options">
+                {PHILIPPINE_VEHICLE_MAKES.map((vehicleMake) => (
+                  <option key={vehicleMake} value={vehicleMake} />
+                ))}
+              </datalist>
+              {make === OTHER_VEHICLE_OPTION && (
+                <input
+                  required
+                  aria-label="Other vehicle make"
+                  value={otherMake}
+                  onChange={(e) => setOtherMake(e.target.value)}
+                  placeholder="Enter make"
+                />
+              )}
             </div>
             <div className="form-group">
-              <label>Model</label>
+              <label htmlFor="vehicle-model">Model</label>
               <input
+                id="vehicle-model"
                 required
                 value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder="Vios"
+                disabled={!make}
+                list="vehicle-model-options"
+                autoComplete="off"
+                aria-label="Search vehicle model"
+                onChange={(e) => {
+                  setModel(e.target.value);
+                  setOtherModel('');
+                }}
+                placeholder={make ? 'Search or select a model' : 'Select a make first'}
               />
+              <datalist id="vehicle-model-options">
+                <option value={OTHER_VEHICLE_OPTION} />
+                {(PHILIPPINE_VEHICLE_MODELS[make] ?? []).map((vehicleModel) => (
+                  <option key={vehicleModel} value={vehicleModel} />
+                ))}
+              </datalist>
+              {model === OTHER_VEHICLE_OPTION && (
+                <input
+                  required
+                  aria-label="Other vehicle model"
+                  value={otherModel}
+                  onChange={(e) => setOtherModel(e.target.value)}
+                  placeholder="Enter model"
+                />
+              )}
             </div>
             <div className="form-group">
               <label>Year</label>

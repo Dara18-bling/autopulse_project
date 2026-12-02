@@ -1,4 +1,12 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import batteryImage from '../assets/services/battery.svg';
+import brakesImage from '../assets/services/brakes.svg';
+import diagnosticsImage from '../assets/services/diagnostics.svg';
+import inspectionImage from '../assets/services/inspection.svg';
+import maintenanceImage from '../assets/services/maintenance.svg';
+import oilImage from '../assets/services/oil.svg';
+import tiresImage from '../assets/services/tires.svg';
 import { serviceTypesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
@@ -6,6 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { ServiceType } from '../types';
 
 export const ServiceTypesPage: React.FC = () => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const isManager = user?.role === 'WORKSHOP_MANAGER';
   const [services, setServices] = useState<ServiceType[]>([]);
@@ -177,6 +186,81 @@ export const ServiceTypesPage: React.FC = () => {
         <h3 className="card-title">Service Catalog</h3>
         {loading ? (
           <p>Loading services...</p>
+        ) : !isManager ? (
+          services.length === 0 ? (
+            <p>No services are available right now.</p>
+          ) : (
+            <div className="service-catalog-grid">
+              {services.map((service) => {
+                const name = service.serviceName.toLowerCase();
+                const image = /battery|electrical|alternator/.test(name)
+                  ? batteryImage
+                  : /brake|rotor|pad/.test(name)
+                    ? brakesImage
+                    : /wheel|tire|tyre|alignment/.test(name)
+                      ? tiresImage
+                    : /oil|filter|fluid/.test(name)
+                      ? oilImage
+                      : /diagnostic|engine/.test(name)
+                        ? diagnosticsImage
+                        : /maintenance|preventive|periodic/.test(name)
+                          ? maintenanceImage
+                          : inspectionImage;
+                const recommendedIntervals = [
+                  service.recommendedIntervalKm
+                    ? `${service.recommendedIntervalKm.toLocaleString()} km`
+                    : '',
+                  service.recommendedIntervalMonths
+                    ? `${service.recommendedIntervalMonths} months`
+                    : '',
+                ].filter(Boolean);
+
+                return (
+                  <article className="customer-service-card" key={service.serviceTypeId}>
+                    <img
+                      className="service-card-art"
+                      src={image}
+                      alt={`${service.serviceName} service illustration`}
+                      loading="lazy"
+                      decoding="async"
+                      onError={(event) => {
+                        event.currentTarget.onerror = null;
+                        event.currentTarget.src = inspectionImage;
+                      }}
+                    />
+                    <div className="customer-service-card__body">
+                      <h4>{service.serviceName}</h4>
+                      {service.description && (
+                        <p className="customer-service-card__description">
+                          {service.description}
+                        </p>
+                      )}
+                      <div className="customer-service-card__details">
+                        <span>{service.estimatedDuration} min</span>
+                        <strong>₱{Number(service.basePrice).toLocaleString()}</strong>
+                      </div>
+                      {recommendedIntervals.length > 0 && (
+                        <p className="customer-service-card__interval">
+                          Recommended: {recommendedIntervals.join(' / ')}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() =>
+                          navigate('/reservations', {
+                            state: { serviceTypeId: service.serviceTypeId },
+                          })
+                        }
+                      >
+                        Reserve this service
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )
         ) : (
           <div className="table-wrap">
             <table>

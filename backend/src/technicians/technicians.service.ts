@@ -9,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import {
+  AccountStatus,
   AppointmentStatus,
   TechnicianAvailability,
   UserRole,
@@ -53,6 +54,23 @@ export class TechniciansService {
         throw new ConflictException(
           `User #${dto.userId} already has a technician profile.`,
         );
+      }
+
+      if (
+        user.role === UserRole.WORKSHOP_MANAGER &&
+        user.accountStatus === AccountStatus.ACTIVE
+      ) {
+        const activeManagerCount = await manager.count(UserAccount, {
+          where: {
+            role: UserRole.WORKSHOP_MANAGER,
+            accountStatus: AccountStatus.ACTIVE,
+          },
+        });
+        if (activeManagerCount <= 1) {
+          throw new ConflictException(
+            'At least one active workshop manager must remain.',
+          );
+        }
       }
 
       if (user.role !== UserRole.TECHNICIAN) {

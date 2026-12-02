@@ -19,7 +19,9 @@ import { Technician } from '../technicians/entities/technician.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
 import { CheckAvailabilityDto } from './dto/check-availability.dto';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
+import { DaySlotsDto } from './dto/day-slots.dto';
 import { QueryAppointmentsDto } from './dto/query-appointments.dto';
+import { ScheduleRangeDto } from './dto/schedule-range.dto';
 import { UpdateAppointmentDto } from './dto/update-appointment.dto';
 import { Appointment } from './entities/appointment.entity';
 
@@ -32,6 +34,10 @@ const APPOINTMENT_DETAIL_RELATIONS: string[] = [
   'appointmentItems',
   'appointmentItems.inventoryItem',
   'invoice',
+];
+const BLOCKING_STATUSES = [
+  AppointmentStatus.PENDING,
+  AppointmentStatus.CONFIRMED,
 ];
 
 @Injectable()
@@ -81,31 +87,261 @@ export class ReservationsService {
   }
 
   private dateToMinutes(value: Date): number {
-    return (
-      value.getUTCHours() * 60 +
-      value.getUTCMinutes() +
-      value.getUTCSeconds() / 60
-    );
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Manila',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(value);
+    const part = (type: string) => Number(parts.find((item) => item.type === type)?.value ?? 0);
+    return part('hour') * 60 + part('minute') + part('second') / 60;
   }
 
-  private assertTechnicianShift(
+  private isWithinTechnicianShift(
     technician: Technician,
     start: Date,
     end: Date,
-  ) {
+  ): boolean {
     const shiftStart = this.timeToMinutes(technician.shiftStart);
     const shiftEnd = this.timeToMinutes(technician.shiftEnd);
     if (shiftStart === null || shiftEnd === null || shiftEnd <= shiftStart) {
-      return;
+      return false;
     }
-    const appointmentStart = this.dateToMinutes(start);
-    const appointmentEnd = this.dateToMinutes(end);
-    if (appointmentStart < shiftStart || appointmentEnd > shiftEnd) {
-      const label = technician.user?.fullName ?? `#${technician.technicianId}`;
-      throw new ConflictException(
-        `Technician ${label} is only available from ${technician.shiftStart} to ${technician.shiftEnd}.`,
+    return this.dateToMinutes(start) >= shiftStart && this.dateToMinutes(end) <= shiftEnd;
+  }
+
+  private async getBlockingAppointments(
+    start: Date,
+    end: Date,
+    manager?: EntityManager,
+    excludeAppointmentId?: number,
+  ) {
+    const repository = manager
+      ? manager.getRepository(Appointment)
+      : this.appointmentRepository;
+    const qb = repository
+      .createQueryBuilder('appt')
+      .select('appt.appointmentId', 'appointmentId')
+      .addSelect('appt.technicianId', 'technicianId')
+      .addSelect('appt.vehicleId', 'vehicleId')
+      .addSelect('appt.scheduledStart', 'scheduledStart')
+      .addSelect('appt.scheduledEnd', 'scheduledEnd')
+      .where('appt.status IN (:...statuses)', { statuses: BLOCKING_STATUSES })
+      .andWhere('appt.scheduledStart < :end', { end })
+      .andWhere('appt.scheduledEnd > :start', { start });
+    if (excludeAppointmentId) {
+      qb.andWhere('appt.appointmentId != :excludeId', {
+        excludeId: excludeAppointmentId,
+      });
+    }
+    if (manager) qb.setLock('pessimistic_write');
+    return qb.getRawMany<{
+      appointmentId: number;
+      technicianId: number | null;
+      vehicleId: number;
+      scheduledStart: Date | string;
+      scheduledEnd: Date | string;
+    }>();
+  }
+
+  private async getEligibleTechnicians(
+    start: Date,
+    end: Date,
+    manager: EntityManager,
+    excludeAppointmentId?: number,
+  ) {
+    const technicians = await this.lockAvailableTechnicians(manager);
+
+    const overlapping = await this.getBlockingAppointments(
+      start,
+      end,
+      manager,
+      excludeAppointmentId,
+    );
+    const busyTechnicianIds = new Set(
+      overlapping
+        .filter((appointment) => appointment.technicianId !== null)
+        .map((appointment) => Number(appointment.technicianId)),
+    );
+    const unassignedCapacity = overlapping.filter(
+      (appointment) => appointment.technicianId === null,
+    ).length;
+    const freeTechnicians = technicians.filter(
+      (technician) =>
+        this.isWithinTechnicianShift(technician, start, end) &&
+        !busyTechnicianIds.has(technician.technicianId),
+    );
+    return freeTechnicians.slice(unassignedCapacity);
+  }
+
+  private async lockAvailableTechnicians(manager: EntityManager) {
+    return manager
+      .getRepository(Technician)
+      .createQueryBuilder('technician')
+      .where('technician.availabilityStatus = :availability', {
+        availability: TechnicianAvailability.AVAILABLE,
+      })
+      .orderBy('technician.technicianId', 'ASC')
+      .setLock('pessimistic_write')
+      .getMany();
+  }
+
+  async getSchedule(query: ScheduleRangeDto) {
+    const from = new Date(query.from);
+    const to = new Date(query.to);
+    if (to <= from) {
+      throw new BadRequestException('Schedule range end must be after its start.');
+    }
+    if (to.getTime() - from.getTime() > 93 * 24 * 60 * 60 * 1000) {
+      throw new BadRequestException('Schedule range cannot exceed 93 days.');
+    }
+
+    const rows = await this.appointmentRepository
+      .createQueryBuilder('appt')
+      .select('appt.scheduledStart', 'scheduledStart')
+      .addSelect('appt.scheduledEnd', 'scheduledEnd')
+      .addSelect('appt.status', 'status')
+      .where('appt.status IN (:...statuses)', { statuses: BLOCKING_STATUSES })
+      .andWhere('appt.scheduledStart < :to', { to })
+      .andWhere('appt.scheduledEnd > :from', { from })
+      .orderBy('appt.scheduledStart', 'ASC')
+      .getRawMany<{
+        scheduledStart: Date | string;
+        scheduledEnd: Date | string;
+        status: AppointmentStatus;
+      }>();
+
+    return rows.map((row) => ({
+      scheduledStart: new Date(row.scheduledStart).toISOString(),
+      scheduledEnd: new Date(row.scheduledEnd).toISOString(),
+      status: row.status,
+    }));
+  }
+
+  async getDaySlots(query: DaySlotsDto, currentUser: AuthenticatedUser) {
+    const serviceType = await this.serviceTypeRepository.findOne({
+      where: { serviceTypeId: query.serviceTypeId, isActive: true },
+    });
+    if (!serviceType) {
+      throw new NotFoundException(`Active service type #${query.serviceTypeId} not found.`);
+    }
+
+    const day = query.date.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      throw new BadRequestException('date must use YYYY-MM-DD format.');
+    }
+    const dayStart = new Date(`${day}T00:00:00+08:00`);
+    const [year, month, dateOfMonth] = day.split('-').map(Number);
+    if (
+      Number.isNaN(dayStart.getTime()) ||
+      month < 1 ||
+      month > 12 ||
+      dateOfMonth < 1 ||
+      dateOfMonth > new Date(Date.UTC(year, month, 0)).getUTCDate()
+    ) {
+      throw new BadRequestException('Invalid calendar date.');
+    }
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+    if (dayEnd.getTime() <= Date.now()) return [];
+
+    if (query.vehicleId && currentUser.role === UserRole.CUSTOMER) {
+      const vehicle = await this.vehicleRepository.findOne({
+        where: { vehicleId: query.vehicleId },
+        select: { vehicleId: true, ownerUserId: true },
+      });
+      if (!vehicle || vehicle.ownerUserId !== currentUser.userId) {
+        throw new ForbiddenException(
+          'Customers can only check availability for their own vehicles.',
+        );
+      }
+    }
+
+    const technicians = await this.technicianRepository.find({
+      where: { availabilityStatus: TechnicianAvailability.AVAILABLE },
+    });
+    const configuredShifts = technicians
+      .map((technician) => ({
+        technician,
+        start: this.timeToMinutes(technician.shiftStart),
+        end: this.timeToMinutes(technician.shiftEnd),
+      }))
+      .filter(
+        (shift): shift is { technician: Technician; start: number; end: number } =>
+          shift.start !== null && shift.end !== null && shift.end > shift.start,
       );
+    if (configuredShifts.length === 0) return [];
+
+    const overlapping = await this.getBlockingAppointments(dayStart, dayEnd);
+    const opening = Math.ceil(
+      Math.min(...configuredShifts.map((shift) => shift.start)) / 30,
+    ) * 30;
+    const closing = Math.max(...configuredShifts.map((shift) => shift.end));
+    const slots: Array<{
+      scheduledStart: string;
+      scheduledEnd: string;
+      available: boolean;
+      reason: 'AVAILABLE' | 'BOOKED' | 'OUTSIDE_HOURS';
+    }> = [];
+
+    for (
+      let startMinutes = opening;
+      startMinutes + serviceType.estimatedDuration <= closing;
+      startMinutes += 30
+    ) {
+      const start = new Date(
+        `${day}T${String(Math.floor(startMinutes / 60)).padStart(2, '0')}:${String(
+          startMinutes % 60,
+        ).padStart(2, '0')}:00+08:00`,
+      );
+      const end = this.computeEnd(start, serviceType.estimatedDuration);
+      if (start.getTime() <= Date.now()) continue;
+
+      const overlappingSlot = overlapping.filter((appointment) => {
+        const existingStart = new Date(appointment.scheduledStart).getTime();
+        const existingEnd = new Date(appointment.scheduledEnd).getTime();
+        return start.getTime() < existingEnd && end.getTime() > existingStart;
+      });
+      const busyTechnicianIds = new Set(
+        overlappingSlot
+          .filter((appointment) => appointment.technicianId !== null)
+          .map((appointment) => Number(appointment.technicianId)),
+      );
+      const unassignedCapacity = overlappingSlot.filter(
+        (appointment) => appointment.technicianId === null,
+      ).length;
+      const freeTechnicianCount = configuredShifts.filter(
+        ({ technician, start: shiftStart, end: shiftEnd }) =>
+          startMinutes >= shiftStart &&
+          startMinutes + serviceType.estimatedDuration <= shiftEnd &&
+          !busyTechnicianIds.has(technician.technicianId),
+      ).length;
+      const vehicleBusy = Boolean(
+        query.vehicleId &&
+          overlappingSlot.some(
+            (appointment) => Number(appointment.vehicleId) === query.vehicleId,
+          ),
+      );
+      const technicianOnShift = configuredShifts.some(
+        ({ start: shiftStart, end: shiftEnd }) =>
+          startMinutes >= shiftStart &&
+          startMinutes + serviceType.estimatedDuration <= shiftEnd,
+      );
+      const available =
+        !vehicleBusy && technicianOnShift && freeTechnicianCount > unassignedCapacity;
+
+      slots.push({
+        scheduledStart: start.toISOString(),
+        scheduledEnd: end.toISOString(),
+        available,
+        reason: available
+          ? 'AVAILABLE'
+          : technicianOnShift || vehicleBusy || unassignedCapacity > 0
+            ? 'BOOKED'
+            : 'OUTSIDE_HOURS',
+      });
     }
+    return slots;
   }
 
   private async ensureNoVehicleOverlap(
@@ -121,9 +357,7 @@ export class ReservationsService {
     const qb = repository
       .createQueryBuilder('appt')
       .where('appt.vehicleId = :vehicleId', { vehicleId })
-      .andWhere('appt.status != :cancelled', {
-        cancelled: AppointmentStatus.CANCELLED,
-      })
+      .andWhere('appt.status IN (:...statuses)', { statuses: BLOCKING_STATUSES })
       .andWhere('appt.scheduledStart < :end', { end })
       .andWhere('appt.scheduledEnd > :start', { start });
 
@@ -141,61 +375,6 @@ export class ReservationsService {
     }
   }
 
-  private async ensureTechnicianAvailable(
-    technicianId: number,
-    start: Date,
-    end: Date,
-    excludeAppointmentId?: number,
-    manager?: EntityManager,
-  ): Promise<Technician> {
-    const tech = manager
-      ? await manager.findOne(Technician, {
-          where: { technicianId },
-          relations: ['user'],
-          lock: { mode: 'pessimistic_write' },
-        })
-      : await this.technicianRepository.findOne({
-          where: { technicianId },
-          relations: ['user'],
-        });
-    if (!tech) {
-      throw new NotFoundException(`Technician #${technicianId} not found.`);
-    }
-    if (tech.availabilityStatus === TechnicianAvailability.UNAVAILABLE) {
-      throw new ConflictException(
-        `Technician ${tech.user?.fullName ?? '#' + technicianId} is currently unavailable.`,
-      );
-    }
-    this.assertTechnicianShift(tech, start, end);
-
-    const repository = manager
-      ? manager.getRepository(Appointment)
-      : this.appointmentRepository;
-    const qb = repository
-      .createQueryBuilder('appt')
-      .where('appt.technicianId = :technicianId', { technicianId })
-      .andWhere('appt.status != :cancelled', {
-        cancelled: AppointmentStatus.CANCELLED,
-      })
-      .andWhere('appt.scheduledStart < :end', { end })
-      .andWhere('appt.scheduledEnd > :start', { start });
-
-    if (excludeAppointmentId) {
-      qb.andWhere('appt.appointmentId != :excludeId', {
-        excludeId: excludeAppointmentId,
-      });
-    }
-
-    const overlap = await qb.getOne();
-    if (overlap) {
-      throw new ConflictException(
-        'The selected time conflicts with an existing booking or technician schedule.',
-      );
-    }
-
-    return tech;
-  }
-
   async checkAvailability(dto: CheckAvailabilityDto) {
     const serviceType = await this.serviceTypeRepository.findOne({
       where: { serviceTypeId: dto.serviceTypeId },
@@ -209,74 +388,55 @@ export class ReservationsService {
     const start = this.parseAndValidateStart(dto.scheduledStart);
     const end = this.computeEnd(start, serviceType.estimatedDuration);
 
-    if (dto.technicianId) {
-      try {
-        const tech = await this.ensureTechnicianAvailable(
-          dto.technicianId,
-          start,
-          end,
-        );
-        return {
-          available: true,
-          scheduledStart: start.toISOString(),
-          scheduledEnd: end.toISOString(),
-          estimatedDurationMinutes: serviceType.estimatedDuration,
-          technicians: [
-            {
-              technicianId: tech.technicianId,
-              fullName: tech.user?.fullName,
-              specialization: tech.specialization,
-            },
-          ],
-        };
-      } catch {
-        return {
-          available: false,
-          scheduledStart: start.toISOString(),
-          scheduledEnd: end.toISOString(),
-          estimatedDurationMinutes: serviceType.estimatedDuration,
-          technicians: [],
-        };
-      }
-    }
-
     const activeTechnicians = await this.technicianRepository.find({
       where: { availabilityStatus: TechnicianAvailability.AVAILABLE },
       relations: ['user'],
     });
 
-    const overlappingTechRows = await this.appointmentRepository
-      .createQueryBuilder('appt')
-      .select('DISTINCT appt.technicianId', 'technicianId')
-      .where('appt.technicianId IS NOT NULL')
-      .andWhere('appt.status != :cancelled', {
-        cancelled: AppointmentStatus.CANCELLED,
-      })
-      .andWhere('appt.scheduledStart < :end', { end })
-      .andWhere('appt.scheduledEnd > :start', { start })
-      .getRawMany<{ technicianId: number }>();
-
+    const overlapping = await this.getBlockingAppointments(start, end);
     const busyIds = new Set(
-      overlappingTechRows.map((r) => Number(r.technicianId)),
+      overlapping
+        .filter((appointment) => appointment.technicianId !== null)
+        .map((appointment) => Number(appointment.technicianId)),
     );
-    const freeTechnicians = activeTechnicians.filter((technician) => {
-      if (busyIds.has(technician.technicianId)) {
-        return false;
-      }
-      try {
-        this.assertTechnicianShift(technician, start, end);
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    const unassignedCapacity = overlapping.filter(
+      (appointment) => appointment.technicianId === null,
+    ).length;
+    const freeTechnicians = activeTechnicians
+      .filter(
+        (technician) =>
+          this.isWithinTechnicianShift(technician, start, end) &&
+          !busyIds.has(technician.technicianId),
+      );
+    const capacityAvailable = freeTechnicians.length > unassignedCapacity;
+    const availableTechnicians = freeTechnicians.slice(unassignedCapacity);
+    if (dto.technicianId) {
+      const chosenTech = freeTechnicians.find(
+        (technician) => technician.technicianId === dto.technicianId,
+      );
+      const available = Boolean(chosenTech && capacityAvailable);
+      return {
+        available,
+        scheduledStart: start.toISOString(),
+        scheduledEnd: end.toISOString(),
+        estimatedDurationMinutes: serviceType.estimatedDuration,
+        technicians:
+          available && chosenTech
+            ? [{
+                technicianId: chosenTech.technicianId,
+                fullName: chosenTech.user?.fullName,
+                specialization: chosenTech.specialization,
+              }]
+            : [],
+      };
+    }
 
     return {
-      available: freeTechnicians.length > 0,
+      available: availableTechnicians.length > 0,
       scheduledStart: start.toISOString(),
       scheduledEnd: end.toISOString(),
       estimatedDurationMinutes: serviceType.estimatedDuration,
-      technicians: freeTechnicians.map((t) => ({
+      technicians: availableTechnicians.map((t) => ({
         technicianId: t.technicianId,
         fullName: t.user?.fullName,
         specialization: t.specialization,
@@ -320,6 +480,15 @@ export class ReservationsService {
       const start = this.parseAndValidateStart(dto.scheduledStart);
       const end = this.computeEnd(start, serviceType.estimatedDuration);
 
+      if (
+        dto.technicianId !== undefined &&
+        currentUser.role !== UserRole.WORKSHOP_MANAGER
+      ) {
+        throw new ForbiddenException(
+          'Only a Workshop Manager may assign technicians directly.',
+        );
+      }
+
       await this.ensureNoVehicleOverlap(
         vehicle.vehicleId,
         start,
@@ -329,20 +498,29 @@ export class ReservationsService {
       );
 
       let technicianId: number | null = null;
+      const eligibleTechnicians = await this.getEligibleTechnicians(
+        start,
+        end,
+        manager,
+      );
       if (dto.technicianId !== undefined) {
-        if (currentUser.role !== UserRole.WORKSHOP_MANAGER) {
-          throw new ForbiddenException(
-            'Only a Workshop Manager may assign technicians directly.',
+        if (!eligibleTechnicians.some((tech) => tech.technicianId === dto.technicianId)) {
+          throw new ConflictException(
+            'The selected technician or time slot is no longer available.',
           );
         }
-        await this.ensureTechnicianAvailable(
-          dto.technicianId,
-          start,
-          end,
-          undefined,
-          manager,
-        );
         technicianId = dto.technicianId;
+      } else if (currentUser.role === UserRole.CUSTOMER) {
+        if (eligibleTechnicians.length === 0) {
+          throw new ConflictException(
+            'This appointment slot is no longer available. Please select another available time.',
+          );
+        }
+        technicianId = eligibleTechnicians[0].technicianId;
+      } else if (eligibleTechnicians.length === 0) {
+        throw new ConflictException(
+          'No technician capacity is available for the selected time.',
+        );
       }
 
       const appointment = manager.create(Appointment, {
@@ -352,7 +530,7 @@ export class ReservationsService {
         technicianId,
         scheduledStart: start,
         scheduledEnd: end,
-        status: technicianId
+        status: currentUser.role === UserRole.WORKSHOP_MANAGER && technicianId
           ? AppointmentStatus.CONFIRMED
           : AppointmentStatus.PENDING,
         customerNotes: dto.customerNotes?.trim() || null,
@@ -472,6 +650,14 @@ export class ReservationsService {
     currentUser: AuthenticatedUser,
   ) {
     return this.dataSource.transaction(async (manager) => {
+      if (
+        dto.scheduledStart !== undefined ||
+        dto.serviceTypeId !== undefined ||
+        dto.technicianId !== undefined ||
+        dto.status === AppointmentStatus.CANCELLED
+      ) {
+        await this.lockAvailableTechnicians(manager);
+      }
       const appt = await manager.findOne(Appointment, {
         where: { appointmentId },
         relations: ['serviceType', 'invoice'],
@@ -559,7 +745,9 @@ export class ReservationsService {
 
       let nextStart = appt.scheduledStart;
       let nextEnd = appt.scheduledEnd;
-      if (dto.scheduledStart !== undefined || dto.serviceTypeId !== undefined) {
+      const scheduleChanged =
+        dto.scheduledStart !== undefined || dto.serviceTypeId !== undefined;
+      if (scheduleChanged) {
         nextStart = dto.scheduledStart
           ? this.parseAndValidateStart(dto.scheduledStart)
           : appt.scheduledStart;
@@ -575,17 +763,36 @@ export class ReservationsService {
         appt.scheduledEnd = nextEnd;
       }
 
+      const selectedTechnician =
+        isManager && dto.technicianId !== undefined && dto.technicianId !== null
+          ? dto.technicianId
+          : appt.technicianId;
+      const assignmentChanged =
+        isManager && dto.technicianId !== undefined && dto.technicianId !== null;
+      if (scheduleChanged || assignmentChanged) {
+        const eligibleTechnicians = await this.getEligibleTechnicians(
+          nextStart,
+          nextEnd,
+          manager,
+          appt.appointmentId,
+        );
+        if (
+          eligibleTechnicians.length === 0 ||
+          (selectedTechnician !== null &&
+            !eligibleTechnicians.some(
+              (technician) => technician.technicianId === selectedTechnician,
+            ))
+        ) {
+          throw new ConflictException(
+            'This appointment slot is no longer available. Please select another available time.',
+          );
+        }
+      }
+
       if (isManager && dto.technicianId !== undefined) {
         if (dto.technicianId === null) {
           appt.technicianId = null;
         } else {
-          await this.ensureTechnicianAvailable(
-            dto.technicianId,
-            nextStart,
-            nextEnd,
-            appt.appointmentId,
-            manager,
-          );
           appt.technicianId = dto.technicianId;
           if (
             appt.status === AppointmentStatus.PENDING &&
@@ -594,17 +801,6 @@ export class ReservationsService {
             appt.status = AppointmentStatus.CONFIRMED;
           }
         }
-      } else if (
-        appt.technicianId &&
-        (dto.scheduledStart !== undefined || dto.serviceTypeId !== undefined)
-      ) {
-        await this.ensureTechnicianAvailable(
-          appt.technicianId,
-          nextStart,
-          nextEnd,
-          appt.appointmentId,
-          manager,
-        );
       }
 
       if (dto.customerNotes !== undefined) {

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Clock3, Mail, MapPin, Phone, Send, Store } from 'lucide-react';
+import React from 'react';
+import { ArrowRight, Clock3, Mail, MapPin, Phone, Store } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { useBookingNavigation } from './useBookingNavigation';
 
 const configuredValue = (value: string | undefined): string =>
   (value ?? '').trim();
@@ -15,55 +16,36 @@ const CONTACT_DETAILS: ReadonlyArray<{
     key: 'name',
     label: 'Workshop name',
     icon: Store,
-    value: configuredValue(import.meta.env.VITE_WORKSHOP_NAME),
+    value: configuredValue(import.meta.env.VITE_WORKSHOP_NAME) || 'AutoPulse',
   },
   {
     key: 'address',
     label: 'Address',
     icon: MapPin,
-    value: configuredValue(import.meta.env.VITE_WORKSHOP_ADDRESS),
+    value: configuredValue(import.meta.env.VITE_WORKSHOP_ADDRESS) || 'Molino IV, Bacoor City, Cavite',
   },
   {
     key: 'phone',
     label: 'Contact number',
     icon: Phone,
-    value: configuredValue(import.meta.env.VITE_WORKSHOP_PHONE),
+    value: configuredValue(import.meta.env.VITE_WORKSHOP_PHONE) || '09957632394',
   },
   {
     key: 'email',
     label: 'Email address',
     icon: Mail,
-    value: configuredValue(import.meta.env.VITE_WORKSHOP_EMAIL),
+    value: configuredValue(import.meta.env.VITE_WORKSHOP_EMAIL) || 'autopulse_18@gmail.com',
   },
   {
     key: 'hours',
     label: 'Business hours',
     icon: Clock3,
-    value: configuredValue(import.meta.env.VITE_WORKSHOP_HOURS),
+    value: configuredValue(import.meta.env.VITE_WORKSHOP_HOURS) || 'Monday – Saturday, 8:00 AM – 5:00 PM',
   },
 ];
 
 export const ContactSection: React.FC = () => {
-  const [form, setForm] = useState({
-    name: '',
-    email: '',
-    subject: '',
-    message: '',
-  });
-  const [submissionStatus, setSubmissionStatus] = useState<
-    'idle' | 'unavailable'
-  >('idle');
-
-  const updateField = (field: keyof typeof form) => (
-    event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) => {
-    setForm((current) => ({ ...current, [field]: event.target.value }));
-  };
-
-  const handleSubmit = (event: React.FormEvent) => {
-    event.preventDefault();
-    setSubmissionStatus('unavailable');
-  };
+  const { bookService, sessionLoading } = useBookingNavigation();
 
   return (
     <section
@@ -74,10 +56,10 @@ export const ContactSection: React.FC = () => {
       <div className="landing-contact__inner">
         <header className="landing-contact__header">
           <span className="landing-section__eyebrow">Contact Us</span>
-          <h2 id="contact-heading">Let&apos;s talk about your vehicle</h2>
+          <h2 id="contact-heading">Your next drive starts here</h2>
           <p>
-            Reach the workshop using the details configured for this deployment, or
-            send a message through the form below.
+            Visit AutoPulse in Bacoor or get in touch. We&apos;re ready to help you
+            choose the right care for your vehicle.
           </p>
         </header>
 
@@ -91,80 +73,54 @@ export const ContactSection: React.FC = () => {
                     <Icon size={18} strokeWidth={2} aria-hidden="true" />
                     {label}
                   </dt>
-                  <dd className={value ? undefined : 'contact-details__missing'}>
-                    {value || 'Not configured for this deployment'}
+                  <dd>
+                    {key === 'email' ? (
+                      <a
+                        href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(value)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {value}
+                      </a>
+                    ) : key === 'phone' ? (
+                      <a href={`tel:${value.replace(/[^\d+]/g, '')}`}>{value}</a>
+                    ) : (
+                      value
+                    )}
                   </dd>
                 </div>
               ))}
             </dl>
           </div>
 
-          <form className="contact-form" onSubmit={handleSubmit}>
-            <h3>Send a message</h3>
-            <div className="contact-form__row">
-              <div className="contact-form__field">
-                <label htmlFor="contact-name">Name</label>
-                <input
-                  id="contact-name"
-                  type="text"
-                  required
-                  autoComplete="name"
-                  value={form.name}
-                  onChange={updateField('name')}
-                  placeholder="Your full name"
-                />
-              </div>
-              <div className="contact-form__field">
-                <label htmlFor="contact-email">Email</label>
-                <input
-                  id="contact-email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={form.email}
-                  onChange={updateField('email')}
-                  placeholder="you@example.com"
-                />
-              </div>
-            </div>
-            <div className="contact-form__field">
-              <label htmlFor="contact-subject">Subject</label>
-              <input
-                id="contact-subject"
-                type="text"
-                required
-                value={form.subject}
-                onChange={updateField('subject')}
-                placeholder="How can we help?"
-              />
-            </div>
-            <div className="contact-form__field">
-              <label htmlFor="contact-message">Message</label>
-              <textarea
-                id="contact-message"
-                required
-                rows={5}
-                value={form.message}
-                onChange={updateField('message')}
-                placeholder="Tell us what you need..."
-              />
-            </div>
-
-            {submissionStatus === 'unavailable' && (
-              <p className="contact-form__notice" role="alert">
-                Messages cannot be submitted yet: this deployment has no contact
-                endpoint. Backend integration is required before a message is sent.
-              </p>
-            )}
-
-            <button type="submit" className="landing-btn landing-btn--primary">
-              Submit Message
-              <Send size={17} aria-hidden="true" />
-            </button>
-            <p className="contact-form__hint">
-              Your message is not sent until a contact API is connected.
+          <div className="contact-invitation">
+            <span className="contact-invitation__icon" aria-hidden="true">
+              <Mail size={25} />
+            </span>
+            <h3>Ready to care for your car?</h3>
+            <p>
+              Book your visit in just a few steps, or send us a message and we&apos;ll
+              be happy to help.
             </p>
-          </form>
+            <button
+              type="button"
+              className="landing-btn landing-btn--primary"
+              onClick={() => bookService()}
+              disabled={sessionLoading}
+            >
+              {sessionLoading ? 'Getting things ready...' : 'Book a Service'}
+              <ArrowRight size={18} aria-hidden="true" />
+            </button>
+            <a
+              className="contact-invitation__email"
+              href="https://mail.google.com/mail/?view=cm&fs=1&to=autopulse_18%40gmail.com"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Email AutoPulse
+              <ArrowRight size={16} aria-hidden="true" />
+            </a>
+          </div>
         </div>
       </div>
     </section>

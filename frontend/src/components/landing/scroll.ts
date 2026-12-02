@@ -1,4 +1,4 @@
-export type LandingSectionId = 'home' | 'services' | 'products' | 'contact';
+export type LandingSectionId = 'home' | 'services' | 'contact';
 
 export function scrollToLandingSection(id: LandingSectionId): void {
   const section = document.getElementById(id);

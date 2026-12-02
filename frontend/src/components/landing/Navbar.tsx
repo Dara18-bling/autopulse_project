@@ -7,7 +7,6 @@ import { LandingSectionId, scrollToLandingSection } from './scroll';
 const SECTION_IDS: readonly LandingSectionId[] = [
   'home',
   'services',
-  'products',
   'contact',
 ];
 
@@ -16,7 +15,6 @@ type SectionId = LandingSectionId;
 const NAV_ITEMS: ReadonlyArray<{ id: SectionId; label: string }> = [
   { id: 'home', label: 'Home' },
   { id: 'services', label: 'Services' },
-  { id: 'products', label: 'Products' },
   { id: 'contact', label: 'Contact Us' },
 ];
 

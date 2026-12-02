@@ -5,20 +5,20 @@ const OVERLAY_CARDS = [
   {
     id: 'scheduling',
     icon: CalendarDays,
-    title: 'Scheduling',
-    subtitle: 'Appointments in one place',
+    title: 'Easy booking',
+    subtitle: 'Choose a time that suits you',
   },
   {
     id: 'inventory',
     icon: Package,
-    title: 'Inventory',
-    subtitle: 'Parts and supplies tracked',
+    title: 'Local care',
+    subtitle: 'Here for Bacoor drivers',
   },
   {
     id: 'maintenance',
     icon: Activity,
-    title: 'Maintenance',
-    subtitle: 'Service history organized',
+    title: 'Road-ready',
+    subtitle: 'Care for every journey',
   },
 ] as const;
 
@@ -29,7 +29,7 @@ export const HeroArtwork: React.FC = () => (
         className="hero-artwork__scene"
         viewBox="0 0 640 400"
         role="img"
-        aria-label="Illustration of a vehicle connected to AutoPulse scheduling, inventory, and maintenance tools"
+        aria-label="Illustration of a car ready for service at AutoPulse"
       >
         <defs>
           <linearGradient id="ap-body" x1="0" y1="0" x2="1" y2="1">

@@ -25,12 +25,6 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
     </span>
     <h3 className="service-card__title">{title}</h3>
     <p className="service-card__description">{description}</p>
-    {workshopName && (
-      <p className="service-card__catalog">
-        <span className="service-card__catalog-dot" aria-hidden="true" />
-        In workshop catalog: {workshopName}
-      </p>
-    )}
     <button
       type="button"
       className="service-card__cta"

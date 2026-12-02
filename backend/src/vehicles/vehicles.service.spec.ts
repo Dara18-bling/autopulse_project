@@ -12,6 +12,7 @@ describe('VehiclesService', () => {
   let service: VehiclesService;
   let vehicleRepository: any;
   let appointmentRepository: any;
+  let userRepository: any;
 
   const customer: AuthenticatedUser = {
     userId: 2,
@@ -56,12 +57,13 @@ describe('VehiclesService', () => {
       find: jest.fn(),
       createQueryBuilder: jest.fn(),
     };
+    userRepository = { findOne: jest.fn() };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
         VehiclesService,
         { provide: getRepositoryToken(Vehicle), useValue: vehicleRepository },
-        { provide: getRepositoryToken(UserAccount), useValue: { findOne: jest.fn() } },
+        { provide: getRepositoryToken(UserAccount), useValue: userRepository },
         { provide: getRepositoryToken(Appointment), useValue: appointmentRepository },
       ],
     }).compile();
@@ -96,6 +98,45 @@ describe('VehiclesService', () => {
     await expect(
       service.update(5, { ownerUserId: 999 }, customer),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('requires managers to select an existing customer as vehicle owner', async () => {
+    const managerUser: AuthenticatedUser = {
+      userId: 1,
+      email: 'manager@example.com',
+      fullName: 'Manager',
+      role: UserRole.WORKSHOP_MANAGER,
+    };
+
+    await expect(
+      service.create(
+        {
+          plateNumber: 'ABC123',
+          make: 'Toyota',
+          model: 'Vios',
+          year: 2022,
+        },
+        managerUser,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    userRepository.findOne.mockResolvedValue({
+      userId: 4,
+      role: UserRole.TECHNICIAN,
+    });
+    await expect(
+      service.create(
+        {
+          ownerUserId: 4,
+          plateNumber: 'ABC123',
+          make: 'Toyota',
+          model: 'Vios',
+          year: 2022,
+        },
+        managerUser,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(vehicleRepository.save).not.toHaveBeenCalled();
   });
 
   it('prevents customers from decreasing mileage below the recorded odometer', async () => {

@@ -31,6 +31,9 @@ a:hover {
 }
 
 .sidebar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   width: 100%;
   background: #0f172a;
   color: #f8fafc;
@@ -466,6 +469,9 @@ th {
 @media (max-width: 640px) {
   .sidebar {
     padding: 12px 14px;
+    max-height: 100vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .sidebar-actions {
     gap: 8px;
@@ -530,13 +536,16 @@ th {
   }
 }
 
-@media (min-width: 641px) and (max-width: 1100px) {
+@media (min-width: 801px) and (max-width: 1100px) {
   .layout-shell {
     flex-direction: row;
   }
   .sidebar {
+    align-self: flex-start;
     width: 248px;
-    min-height: 100vh;
+    height: 100vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     flex: 0 0 248px;
     flex-direction: column;
     flex-wrap: nowrap;
@@ -572,6 +581,529 @@ th {
   .mobile-signout,
   .sidebar-menu-toggle {
     display: none;
+  }
+}
+
+/* Shared responsive surfaces and clearer section divisions. */
+html,
+body,
+#root {
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+.layout-shell,
+.main-area,
+.content {
+  min-width: 0;
+}
+
+.layout-shell {
+  min-height: 100vh;
+  min-height: 100svh;
+  width: 100%;
+}
+
+.content {
+  width: 100%;
+  margin-inline: auto;
+}
+
+.topbar {
+  border-bottom-color: #cbd5e1;
+}
+
+.card,
+.stat-card {
+  border-color: #cbd5e1;
+}
+
+input,
+select,
+textarea,
+.btn-secondary {
+  border-color: #b8c4d3;
+}
+
+th,
+td {
+  border-bottom-color: #c7d0dc;
+}
+
+.service-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+}
+
+.customer-service-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 5px 18px rgba(15, 23, 42, 0.06);
+}
+
+.service-card-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 8;
+  min-height: 168px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #10213b, #1c5c9e 60%, #52a4d8);
+  object-fit: cover;
+}
+
+.service-card-art::before,
+.service-card-art::after {
+  position: absolute;
+  width: 190px;
+  height: 190px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  content: '';
+}
+
+.service-card-art::before {
+  top: -120px;
+  left: -34px;
+}
+
+.service-card-art::after {
+  right: -95px;
+  bottom: -140px;
+  width: 260px;
+  height: 260px;
+}
+
+.customer-service-card__body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 16px;
+}
+
+.customer-service-card__body h4 {
+  margin: 0;
+  color: #14243b;
+  font-size: 17px;
+}
+
+.customer-service-card__description {
+  min-height: 44px;
+  margin: 8px 0 14px;
+  color: #5b687a;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.customer-service-card__details {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #cbd5e1;
+  color: #536174;
+  font-size: 13px;
+}
+
+.customer-service-card__details strong {
+  color: #123f7b;
+  font-size: 16px;
+}
+
+.customer-service-card__interval {
+  margin: -4px 0 12px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.customer-service-card__body .btn {
+  width: 100%;
+}
+
+.reservation-schedule-field {
+  min-width: 0;
+  margin-bottom: 14px;
+}
+
+.reservation-booking-grid {
+  grid-template-columns: minmax(230px, 0.9fr) minmax(0, 1.1fr);
+  column-gap: 28px;
+  align-items: start;
+}
+
+.reservation-selection-fields {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.form-grid:not(.reservation-booking-grid) .reservation-selection-fields {
+  display: contents;
+}
+
+.reservation-booking-grid .reservation-schedule-field {
+  grid-column: auto;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 7px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.schedule-calendar {
+  width: 100%;
+  padding: 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+@media (max-width: 640px) {
+  .reservation-booking-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.schedule-calendar__header {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  align-items: center;
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+.schedule-calendar__header h4 {
+  margin: 0;
+  color: #17263b;
+  font-size: 15px;
+}
+
+.schedule-calendar__month-button {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid #c5cfdb;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #263b56;
+  cursor: pointer;
+}
+
+.schedule-calendar__month-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.schedule-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.schedule-calendar__weekday {
+  padding: 5px 0;
+  color: #65748a;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.schedule-calendar__day {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 40px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #243349;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.schedule-calendar__day:hover:not(:disabled) {
+  border-color: #94b8e4;
+  background: #edf5ff;
+}
+
+.schedule-calendar__day.is-outside {
+  color: #aab4c2;
+}
+
+.schedule-calendar__day:disabled {
+  cursor: not-allowed;
+}
+
+.schedule-calendar__day.is-today:not(.is-selected) {
+  border-color: #246bce;
+  color: #1554a0;
+  font-weight: 700;
+}
+
+.schedule-calendar__day.is-selected {
+  background: #246bce;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.schedule-calendar__count {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  display: grid;
+  min-width: 14px;
+  height: 14px;
+  place-items: center;
+  padding-inline: 2px;
+  border-radius: 999px;
+  background: #b45309;
+  color: white;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.schedule-calendar__day.is-selected .schedule-calendar__count {
+  background: #ffffff;
+  color: #1d5bb3;
+}
+
+.schedule-calendar__legend {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 9px 0 0;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.schedule-calendar__legend-mark {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #b45309;
+}
+
+.schedule-calendar__loading {
+  margin: 6px 0;
+  color: #53647a;
+  font-size: 12px;
+}
+
+.reservation-time-selection {
+  min-width: 0;
+  min-height: 142px;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid #cbd5e1;
+  animation: reservation-panel-in 180ms ease-out both;
+}
+
+.reservation-slots-loading {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.reservation-slots-loading span {
+  height: 42px;
+  border: 1px solid #d5dee8;
+  border-radius: 8px;
+  background: linear-gradient(100deg, #edf2f7 25%, #f8fafc 45%, #edf2f7 65%);
+  background-size: 220% 100%;
+  animation: reservation-slot-shimmer 1.2s ease-in-out infinite;
+}
+
+.reservation-slots-loading span:nth-child(2) {
+  animation-delay: 90ms;
+}
+
+.reservation-slots-loading span:nth-child(3) {
+  animation-delay: 180ms;
+}
+
+.reservation-slots-loading span:nth-child(4) {
+  animation-delay: 270ms;
+}
+
+@keyframes reservation-panel-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes reservation-slot-shimmer {
+  to { background-position: -220% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reservation-time-selection,
+  .reservation-slots-loading span {
+    animation: none;
+  }
+}
+
+.reservation-time-selection > p {
+  margin: 8px 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.reservation-time-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  gap: 7px;
+}
+
+.reservation-time-slot {
+  display: flex;
+  min-height: 42px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 5px;
+  border: 1px solid #aebdce;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #25364d;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.reservation-time-slot:hover:not(:disabled) {
+  border-color: #246bce;
+  background: #edf5ff;
+}
+
+.reservation-time-slot:disabled {
+  border-color: #d3dae3;
+  background: #edf0f4;
+  color: #8b96a5;
+  cursor: not-allowed;
+}
+
+.reservation-time-slot > span {
+  font-size: 9px;
+}
+
+.reservation-time-slot.is-selected {
+  border-color: #1d5bb3;
+  background: #1d5bb3;
+  color: #ffffff;
+}
+
+.reservation-summary {
+  max-width: 680px;
+  margin: 14px 0;
+  padding: 16px;
+  border: 1px solid #b9c8d8;
+  border-radius: 10px;
+  background: #f7faff;
+}
+
+.reservation-summary h4 {
+  margin: 0 0 10px;
+  color: #152b47;
+  font-size: 14px;
+}
+
+.reservation-summary dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 10px 18px;
+  margin: 0;
+}
+
+.reservation-summary dl > div {
+  min-width: 0;
+}
+
+.reservation-summary dt {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.reservation-summary dd {
+  margin: 2px 0 0;
+  color: #1f2e43;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.reservation-inline-cancel {
+  display: block;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #b42318;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.reservation-inline-cancel:hover {
+  color: #8f1b13;
+  text-decoration: underline;
+}
+
+.reservation-cancel-note {
+  display: block;
+  margin-top: 6px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+@media (max-width: 640px) {
+  .schedule-calendar {
+    padding: 10px;
+  }
+
+  .schedule-calendar__grid {
+    gap: 2px;
+  }
+
+  .schedule-calendar__day {
+    min-height: 36px;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+
+  .schedule-calendar__count {
+    right: 0;
+    bottom: 0;
+    min-width: 12px;
+    height: 12px;
+    font-size: 8px;
+  }
+
+  .customer-service-card__description {
+    min-height: 0;
   }
 }
 

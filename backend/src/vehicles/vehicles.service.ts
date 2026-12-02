@@ -39,10 +39,39 @@ export class VehiclesService {
     return [...new Set(appointments.map((appointment) => appointment.vehicleId))];
   }
 
+  private async saveVehicle(vehicle: Vehicle): Promise<Vehicle> {
+    try {
+      return await this.vehicleRepository.save(vehicle);
+    } catch (error) {
+      const databaseError = error as {
+        code?: string;
+        driverError?: { code?: string };
+      };
+      if (
+        databaseError.code === 'ER_DUP_ENTRY' ||
+        databaseError.driverError?.code === 'ER_DUP_ENTRY'
+      ) {
+        throw new ConflictException(
+          'That plate number or chassis/VIN number is already registered.',
+        );
+      }
+      throw error;
+    }
+  }
+
   async create(dto: CreateVehicleDto, currentUser: AuthenticatedUser) {
+    if (
+      currentUser.role === UserRole.WORKSHOP_MANAGER &&
+      dto.ownerUserId === undefined
+    ) {
+      throw new BadRequestException(
+        'A customer account must be selected as the vehicle owner.',
+      );
+    }
+
     const ownerUserId =
-      currentUser.role === UserRole.WORKSHOP_MANAGER && dto.ownerUserId
-        ? dto.ownerUserId
+      currentUser.role === UserRole.WORKSHOP_MANAGER
+        ? dto.ownerUserId!
         : currentUser.userId;
 
     const owner = await this.userRepository.findOne({
@@ -50,6 +79,9 @@ export class VehiclesService {
     });
     if (!owner) {
       throw new NotFoundException(`Owner user #${ownerUserId} not found.`);
+    }
+    if (owner.role !== UserRole.CUSTOMER) {
+      throw new BadRequestException('Vehicle owner must be a customer account.');
     }
 
     const plateNumber = dto.plateNumber.trim().toUpperCase();
@@ -82,7 +114,7 @@ export class VehiclesService {
       currentMileage: dto.currentMileage ?? 0,
     });
 
-    const saved = await this.vehicleRepository.save(vehicle);
+    const saved = await this.saveVehicle(vehicle);
     return this.findOne(saved.vehicleId, currentUser);
   }
 
@@ -268,6 +300,11 @@ export class VehiclesService {
       if (!owner) {
         throw new NotFoundException(`Owner user #${dto.ownerUserId} not found.`);
       }
+      if (owner.role !== UserRole.CUSTOMER) {
+        throw new BadRequestException(
+          'Vehicle owner must be a customer account.',
+        );
+      }
       vehicle.ownerUserId = dto.ownerUserId;
     }
 
@@ -278,7 +315,7 @@ export class VehiclesService {
       vehicle.currentMileage = dto.currentMileage;
     }
 
-    await this.vehicleRepository.save(vehicle);
+    await this.saveVehicle(vehicle);
     return this.findOne(vehicleId, currentUser);
   }
 

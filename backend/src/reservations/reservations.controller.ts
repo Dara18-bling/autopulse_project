@@ -19,7 +19,9 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { UserRole } from '../common/enums/autopulse.enums';
 import { CheckAvailabilityDto } from './dto/check-availability.dto';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
+import { DaySlotsDto } from './dto/day-slots.dto';
 import { QueryAppointmentsDto } from './dto/query-appointments.dto';
+import { ScheduleRangeDto } from './dto/schedule-range.dto';
 import { UpdateAppointmentDto } from './dto/update-appointment.dto';
 import { ReservationsService } from './reservations.service';
 
@@ -30,6 +32,19 @@ export class ReservationsController {
   @Get('availability')
   checkAvailability(@Query() query: CheckAvailabilityDto) {
     return this.reservationsService.checkAvailability(query);
+  }
+
+  @Get('schedule')
+  getSchedule(@Query() query: ScheduleRangeDto) {
+    return this.reservationsService.getSchedule(query);
+  }
+
+  @Get('day-slots')
+  getDaySlots(
+    @Query() query: DaySlotsDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.reservationsService.getDaySlots(query, currentUser);
   }
 
   @Get()

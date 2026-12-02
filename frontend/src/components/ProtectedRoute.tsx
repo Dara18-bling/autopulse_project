@@ -3,8 +3,8 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
 
-export function getRoleHomePath(_role: UserRole): string {
-  return '/dashboard';
+export function getRoleHomePath(role: UserRole): string {
+  return role === 'CUSTOMER' ? '/vehicles' : '/dashboard';
 }
 
 export const ProtectedRoute: React.FC<{

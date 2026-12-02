@@ -18,7 +18,7 @@ export const LandingFooter: React.FC = () => (
         <LandingLogo />
       </a>
       <p className="landing-footer__description">
-        Smart Scheduling and Inventory Monitoring System
+        Reliable vehicle care in Molino IV, Bacoor City.
       </p>
       <a
         className="landing-footer__top-link"

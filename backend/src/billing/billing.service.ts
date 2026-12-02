@@ -26,6 +26,13 @@ import {
 } from './dto/billing.dto';
 import { Invoice } from './entities/invoice.entity';
 import { Payment } from './entities/payment.entity';
+import {
+  centsToAmount,
+  roundHalfUp,
+  sumLineItemsInCents,
+  toCents,
+  toHundredths,
+} from './money';
 
 const INVOICE_DETAIL_RELATIONS: string[] = [
   'appointment',
@@ -51,36 +58,48 @@ export class BillingService {
   ) {}
 
   private computeLaborCost(appt: Appointment, override?: number) {
-    const basePrice = Number(appt.serviceType?.basePrice ?? 0);
+    const basePriceCents = toCents(appt.serviceType?.basePrice ?? 0);
     if (override !== undefined) {
-      return Number(override.toFixed(2));
+      return centsToAmount(toCents(override));
     }
 
-    const laborHours = Number(appt.laborHours ?? 0);
-    const estimatedDuration = Number(appt.serviceType?.estimatedDuration ?? 0);
-    if (laborHours <= 0 || estimatedDuration <= 0 || basePrice <= 0) {
-      return Number(basePrice.toFixed(2));
+    const laborHoursHundredths = toHundredths(appt.laborHours ?? 0);
+    const estimatedDuration = BigInt(
+      Number(appt.serviceType?.estimatedDuration ?? 0),
+    );
+    if (
+      laborHoursHundredths <= 0n ||
+      estimatedDuration <= 0n ||
+      basePriceCents <= 0n
+    ) {
+      return centsToAmount(basePriceCents);
     }
 
-    const hourlyRate = (basePrice * 60) / estimatedDuration;
-    return Number((laborHours * hourlyRate).toFixed(2));
+    const laborCostCents = roundHalfUp(
+      basePriceCents * laborHoursHundredths * 60n,
+      estimatedDuration * 100n,
+    );
+    return centsToAmount(laborCostCents);
   }
 
   private withComputedBalances(invoice: Invoice) {
     const payments = invoice.payments ?? [];
-    const amountPaid = Number(
-      payments.reduce((sum, p) => sum + Number(p.amount), 0).toFixed(2),
+    const amountPaidCents = payments.reduce(
+      (sum, payment) => sum + toCents(payment.amount),
+      0n,
     );
-    const totalAmount = Number(invoice.totalAmount);
-    const outstandingBalance =
+    const totalAmountCents = toCents(invoice.totalAmount);
+    const outstandingBalanceCents =
       invoice.paymentStatus === PaymentStatus.VOIDED
-        ? 0
-        : Number(Math.max(0, totalAmount - amountPaid).toFixed(2));
+        ? 0n
+        : totalAmountCents > amountPaidCents
+          ? totalAmountCents - amountPaidCents
+          : 0n;
 
     return {
       ...invoice,
-      amountPaid,
-      outstandingBalance,
+      amountPaid: centsToAmount(amountPaidCents),
+      outstandingBalance: centsToAmount(outstandingBalanceCents),
     };
   }
 
@@ -114,19 +133,13 @@ export class BillingService {
         );
       }
 
-      const items = appt.appointmentItems ?? [];
-      const itemsCost = Number(
-        items
-          .reduce(
-            (sum, item) =>
-              sum + Number(item.quantityUsed) * Number(item.unitCostAtUse),
-            0,
-          )
-          .toFixed(2),
-      );
+      const itemsCostCents = sumLineItemsInCents(appt.appointmentItems ?? []);
 
-      const laborCost = this.computeLaborCost(appt, dto.laborCost);
-      const totalAmount = Number((laborCost + itemsCost).toFixed(2));
+      const laborCostCents = toCents(this.computeLaborCost(appt, dto.laborCost));
+      const totalAmountCents = laborCostCents + itemsCostCents;
+      const laborCost = centsToAmount(laborCostCents);
+      const itemsCost = centsToAmount(itemsCostCents);
+      const totalAmount = centsToAmount(totalAmountCents);
 
       const invoice = manager.create(Invoice, {
         appointmentId: appt.appointmentId,
@@ -135,9 +148,9 @@ export class BillingService {
         itemsCost,
         totalAmount,
         paymentStatus:
-          totalAmount === 0 ? PaymentStatus.PAID : PaymentStatus.UNPAID,
+          totalAmountCents === 0n ? PaymentStatus.PAID : PaymentStatus.UNPAID,
         paymentMethod: null,
-        paidAt: totalAmount === 0 ? new Date() : null,
+        paidAt: totalAmountCents === 0n ? new Date() : null,
       });
 
       const saved = await manager.save(Invoice, invoice);
@@ -240,13 +253,13 @@ export class BillingService {
         throw new ConflictException('Voided invoices cannot be modified.');
       }
 
-      const paidAmount = (invoice.payments ?? []).reduce(
-        (sum, p) => sum + Number(p.amount),
-        0,
+      const paidAmountCents = (invoice.payments ?? []).reduce(
+        (sum, payment) => sum + toCents(payment.amount),
+        0n,
       );
 
       if (dto.paymentStatus === PaymentStatus.VOIDED) {
-        if (paidAmount > 0) {
+        if (paidAmountCents > 0n) {
           throw new ConflictException(
             'Cannot void an invoice that already has recorded payments.',
           );
@@ -255,7 +268,7 @@ export class BillingService {
       } else if (dto.paymentStatus !== undefined) {
         if (
           dto.paymentStatus === PaymentStatus.PAID &&
-          paidAmount < Number(invoice.totalAmount)
+          paidAmountCents < toCents(invoice.totalAmount)
         ) {
           throw new BadRequestException(
             'An invoice can only be marked PAID when its outstanding balance reaches zero via recorded payments.',
@@ -263,7 +276,8 @@ export class BillingService {
         }
         if (
           dto.paymentStatus === PaymentStatus.PARTIALLY_PAID &&
-          (paidAmount <= 0 || paidAmount >= Number(invoice.totalAmount))
+          (paidAmountCents <= 0n ||
+            paidAmountCents >= toCents(invoice.totalAmount))
         ) {
           throw new BadRequestException(
             'PARTIALLY_PAID status requires recorded payments greater than 0 and less than totalAmount.',
@@ -272,7 +286,7 @@ export class BillingService {
       }
 
       if (dto.laborCost !== undefined) {
-        if (paidAmount > 0) {
+        if (paidAmountCents > 0n) {
           throw new ConflictException(
             'Cannot modify laborCost after payments have been recorded.',
           );
@@ -280,17 +294,11 @@ export class BillingService {
         const items = await manager.find(AppointmentItem, {
           where: { appointmentId: invoice.appointmentId },
         });
-        const itemsCost = Number(
-          items
-            .reduce(
-              (sum, i) => sum + Number(i.quantityUsed) * Number(i.unitCostAtUse),
-              0,
-            )
-            .toFixed(2),
-        );
-        invoice.laborCost = Number(dto.laborCost.toFixed(2));
-        invoice.itemsCost = itemsCost;
-        invoice.totalAmount = Number((invoice.laborCost + itemsCost).toFixed(2));
+        const itemsCostCents = sumLineItemsInCents(items);
+        const laborCostCents = toCents(dto.laborCost);
+        invoice.laborCost = centsToAmount(laborCostCents);
+        invoice.itemsCost = centsToAmount(itemsCostCents);
+        invoice.totalAmount = centsToAmount(laborCostCents + itemsCostCents);
       }
 
       if (dto.paymentMethod !== undefined) {
@@ -346,24 +354,23 @@ export class BillingService {
         throw new ConflictException('Invoice is already fully paid.');
       }
 
-      const alreadyPaid = Number(
-        (invoice.payments ?? [])
-          .reduce((sum, p) => sum + Number(p.amount), 0)
-          .toFixed(2),
+      const alreadyPaidCents = (invoice.payments ?? []).reduce(
+        (sum, payment) => sum + toCents(payment.amount),
+        0n,
       );
-      const totalAmount = Number(invoice.totalAmount);
-      const outstandingBalance = Number((totalAmount - alreadyPaid).toFixed(2));
-      const paymentAmount = Number(dto.amount.toFixed(2));
+      const totalAmountCents = toCents(invoice.totalAmount);
+      const outstandingBalanceCents = totalAmountCents - alreadyPaidCents;
+      const paymentAmountCents = toCents(dto.amount);
 
-      if (paymentAmount > outstandingBalance) {
+      if (paymentAmountCents > outstandingBalanceCents) {
         throw new BadRequestException(
-          `Payment amount (${paymentAmount}) exceeds outstanding balance (${outstandingBalance}).`,
+          `Payment amount (${centsToAmount(paymentAmountCents)}) exceeds outstanding balance (${centsToAmount(outstandingBalanceCents)}).`,
         );
       }
 
       const payment = manager.create(Payment, {
         invoiceId: invoice.invoiceId,
-        amount: paymentAmount,
+        amount: centsToAmount(paymentAmountCents),
         paymentMethod: dto.paymentMethod,
         paymentDate: new Date(),
         referenceNumber: dto.referenceNumber?.trim() || null,
@@ -372,11 +379,11 @@ export class BillingService {
       });
       const savedPayment = await manager.save(Payment, payment);
 
-      const newPaidTotal = Number((alreadyPaid + paymentAmount).toFixed(2));
-      const newBalance = Number((totalAmount - newPaidTotal).toFixed(2));
+      const newPaidTotalCents = alreadyPaidCents + paymentAmountCents;
+      const newBalanceCents = totalAmountCents - newPaidTotalCents;
 
       invoice.paymentMethod = dto.paymentMethod;
-      if (newBalance <= 0) {
+      if (newBalanceCents <= 0n) {
         invoice.paymentStatus = PaymentStatus.PAID;
         invoice.paidAt = new Date();
       } else {

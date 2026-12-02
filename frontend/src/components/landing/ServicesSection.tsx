@@ -26,48 +26,42 @@ const SERVICE_CATALOG: ReadonlyArray<ServiceCatalogEntry> = [
   {
     key: 'inspection',
     title: 'General Vehicle Inspection',
-    description:
-      'A complete check of key vehicle systems to identify issues early and keep your car road-ready.',
+    description: 'Get a clearer picture of your vehicle’s condition with a careful inspection.',
     icon: ClipboardCheck,
     keywords: ['general inspection', 'vehicle inspection', 'comprehensive inspection'],
   },
   {
     key: 'maintenance',
     title: 'Preventive Maintenance',
-    description:
-      'Scheduled servicing that helps prevent costly repairs and extends the life of your vehicle.',
+    description: 'Stay ahead of everyday wear with regular care for your vehicle.',
     icon: CalendarClock,
     keywords: ['maintenance', 'pms', 'periodic'],
   },
   {
     key: 'diagnostics',
     title: 'Engine Diagnostics',
-    description:
-      'Computer-aided diagnostics that pinpoint warning lights and performance problems accurately.',
+    description: 'Get help understanding warning lights and changes in performance.',
     icon: Cpu,
     keywords: ['diagnostic', 'diagnosis'],
   },
   {
     key: 'brakes',
     title: 'Brake Inspection and Repair',
-    description:
-      'Thorough brake checks and repairs that keep your stopping power dependable.',
+    description: 'Keep every stop reassuring with attentive brake checks and service.',
     icon: Disc,
     keywords: ['brake'],
   },
   {
     key: 'oil',
     title: 'Oil and Filter Change',
-    description:
-      'Fresh engine oil and filters to protect your engine and maintain smooth performance.',
+    description: 'Give your engine fresh oil and a new filter as part of routine care.',
     icon: Droplet,
     keywords: ['oil', 'filter'],
   },
   {
     key: 'battery',
     title: 'Battery Inspection and Replacement',
-    description:
-      'Battery testing and replacement so your vehicle starts reliably every time.',
+    description: 'Get a battery check or replacement and feel ready for the road.',
     icon: Battery,
     keywords: ['battery'],
   },
@@ -156,18 +150,18 @@ export const ServicesSection: React.FC = () => {
         <header className="landing-services__header">
           <span className="landing-section__eyebrow">Our Services</span>
           <h2 id="services-heading">
-            Everything your vehicle needs, in one place
+            Give your car the care it deserves
           </h2>
           <p>
-            Browse the services your workshop can manage through AutoPulse, then
-            continue to the existing reservation page to schedule an appointment.
+            From routine upkeep to a closer look at a concern, choose the service
+            your vehicle needs and book a convenient time.
           </p>
           <p className="landing-services__status" role="status">
             {!catalogLoaded
-              ? 'Loading workshop service catalog...'
+              ? 'Loading available services...'
               : serviceTypes.length === 0
-                ? 'Showing general service information. Live workshop listings are currently unavailable.'
-                : 'Bookable services are synced with the workshop service catalog.'}
+                ? 'Our service list is temporarily unavailable. Please contact us for help.'
+                : 'Choose a service to find an appointment that works for you.'}
           </p>
         </header>
 

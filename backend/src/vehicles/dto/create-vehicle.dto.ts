@@ -1,6 +1,8 @@
+import { Transform } from 'class-transformer';
 import {
   IsInt,
   IsNotEmpty,
+  Matches,
   IsOptional,
   IsString,
   Max,
@@ -18,7 +20,10 @@ export class CreateVehicleDto {
 
   @IsString()
   @IsNotEmpty({ message: 'Plate number is required.' })
-  @MaxLength(15)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @Matches(/^[A-Z0-9]{7}$/, {
+    message: 'Plate number must be exactly 7 alphanumeric characters.',
+  })
   plateNumber: string;
 
   @IsString()

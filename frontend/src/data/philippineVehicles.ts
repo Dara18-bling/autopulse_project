@@ -1,0 +1,67 @@
+export const OTHER_VEHICLE_OPTION = 'Other';
+
+export const PHILIPPINE_VEHICLE_MODELS: Record<string, string[]> = {
+  Toyota: [
+    'Vios', 'Wigo', 'Corolla Altis', 'Corolla Cross', 'Fortuner', 'Innova',
+    'Avanza', 'Hilux', 'Hiace', 'Camry', 'Raize', 'Yaris Cross', 'Land Cruiser',
+    'Alphard', 'ATIV', 'Veloz', 'RAV4', 'Rush',
+    'Zenix', 'Avanza', 'Alphard', 'Hiace', 'Hilux', 'Land Cruiser',
+    'Land Cruiser Prado', 'Lite Ace', 'Coaster',
+  ],
+  Mitsubishi: [
+    'Mirage G4', 'Mirage', 'Xpander', 'Xforce', 'Montero Sport', 'L300', 'Triton',
+    'Outlander', 'Xpander Cross', 'Destinator', 'Versa Van', 'Outlander PHEV',
+  ],
+  Honda: ['Brio', 'City', 'City Hatchback', 'Civic', 'BR-V', 'HR-V', 'CR-V', 'Accord', 'Prelude'],
+  Nissan: [
+    'Almera', 'Kicks e-POWER', 'X-Trail e-POWER', 'Navara', 'Terra', 'Urvan',
+    'Livina', 'Patrol', 'Z',
+  ],
+  Suzuki: [
+    'S-Presso', 'Dzire', 'Ertiga', 'XL7', 'Fronx', 'Jimny', 'Jimny 5-Door',
+    'e Vitara', 'APV', 'Carry', 'Swift', 'Celerio', 'Vitara',
+  ],
+  Ford: ['Territory', 'Territory Hybrid', 'Everest', 'Ranger', 'Ranger Raptor', 'Mustang', 'Bronco', 'Explorer', 'Mustang Mach-E'],
+  Hyundai: [
+    'Stargazer', 'Creta', 'Venue', 'Tucson', 'Santa Fe', 'Palisade', 'Kona Hybrid',
+    'Staria', 'Custin', 'Elantra', 'Ioniq 5', 'Ioniq 9', 'H-100',
+  ],
+  Isuzu: ['D-Max', 'mu-X', 'Traviz', 'N-Series', 'F-Series'],
+  Kia: ['Sonet', 'Seltos', 'Soluto', 'Carnival', 'Sorento', 'EV5', 'EV9', 'K2500', 'Sportage', 'EV6'],
+  MG: ['MG 3', 'MG 5', 'MG ZS', 'MG HS', 'MG RX5', 'MG Cyberster', 'MG One', 'MG 4 EV'],
+  BYD: ['Atto 3', 'Dolphin', 'Seal', 'Sealion 6', 'Sealion 7', 'Tang', 'Han', 'Seagull', 'Shark 6'],
+  Geely: ['Coolray', 'Emgrand', 'Okavango', 'GX3 Pro', 'EX5', 'Azkarra', 'Starray'],
+  GAC: ['GS3 Emzoom', 'GS8', 'GN6', 'M8', 'Empow', 'Aion Y Plus', 'Aion ES'],
+  Chery: ['Tiggo 2 Pro', 'Tiggo 4 Pro', 'Tiggo 7 Pro', 'Tiggo 8 Pro', 'Arrizo 5'],
+  Mazda: ['Mazda2', 'Mazda3', 'CX-3', 'CX-30', 'CX-5', 'CX-60', 'CX-8', 'CX-90', 'BT-50', 'MX-5'],
+  Subaru: ['Impreza', 'WRX', 'Crosstrek', 'Forester', 'Outback', 'BRZ'],
+  Volkswagen: ['Santana', 'Lavida', 'Lamando', 'T-Cross', 'Tharu', 'Tiguan', 'ID.4'],
+  Chevrolet: ['Tracker', 'Trailblazer', 'Colorado', 'Suburban'],
+  Lexus: ['LBX', 'UX', 'NX', 'RX', 'GX', 'LX', 'ES', 'LS', 'LM'],
+  BMW: ['1 Series', '2 Series', '3 Series', '5 Series', 'X1', 'X3', 'X5', 'iX'],
+  'Mercedes-Benz': ['A-Class', 'C-Class', 'E-Class', 'GLA', 'GLC', 'GLE', 'GLS', 'EQA', 'EQE'],
+  Jetour: ['Dashing', 'X70', 'X70 Plus', 'T2', 'Ice Cream EV'],
+  GWM: ['Haval Jolion', 'Haval H6', 'Tank 300', 'Tank 500', 'Wingle 5', 'Poer'],
+  Changan: ['Alsvin', 'CS35 Plus', 'CS55 Plus', 'CS75 Plus', 'Hunter', 'Eado'],
+  Foton: ['Toplander', 'Thunder', 'Gratour', 'Transvan', 'Toano', 'Tornado'],
+  JAC: ['JS2', 'JS4', 'JS6', 'T8', 'T9', 'Sunray'],
+  Maxus: ['G50', 'G10', 'D60', 'T60', 'T90', 'Deliver 9'],
+  VinFast: ['VF 5', 'VF 6', 'VF 7', 'VF 8', 'VF 9'],
+  Peugeot: ['2008', '3008', '5008', 'Traveller'],
+  Jeep: ['Wrangler', 'Gladiator', 'Grand Cherokee'],
+  Tesla: ['Model 3', 'Model Y', 'Model S', 'Model X', 'Cybertruck'],
+  BAIC: ['X35', 'X55', 'BJ30', 'BJ40', 'B40'],
+  Porsche: ['911', '718', 'Macan', 'Cayenne', 'Panamera', 'Taycan'],
+  Volvo: ['EX30', 'XC40', 'XC60', 'XC90', 'S60', 'S90'],
+  'Land Rover': ['Defender', 'Discovery Sport', 'Discovery', 'Range Rover Evoque', 'Range Rover Velar', 'Range Rover Sport', 'Range Rover'],
+  JMC: ['Vigus', 'Grand Avenue', 'N720', 'N-Series', 'Touring'],
+  DFSK: ['Glory 500', 'Glory 580', 'E5', 'EC75'],
+  Audi: ['A3', 'A4', 'A5', 'A6', 'Q3', 'Q5', 'Q7', 'Q8', 'e-tron'],
+  Omoda: ['C5', 'E5'],
+  Jaecoo: ['J7', 'J8'],
+};
+
+export const PHILIPPINE_VEHICLE_MAKES = [
+  OTHER_VEHICLE_OPTION,
+  ...Object.keys(PHILIPPINE_VEHICLE_MODELS).sort((a, b) => a.localeCompare(b)),
+];

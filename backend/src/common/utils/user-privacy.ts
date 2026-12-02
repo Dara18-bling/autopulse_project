@@ -22,25 +22,37 @@ function isUserLike(value: UnknownRecord): boolean {
   );
 }
 
-function strip(value: unknown, currentUserId?: number): unknown {
+function strip(
+  value: unknown,
+  currentUserId: number,
+  redactOtherUserContacts: boolean,
+): unknown {
   if (Array.isArray(value)) {
-    return value.map((item) => strip(item, currentUserId));
+    return value.map((item) =>
+      strip(item, currentUserId, redactOtherUserContacts),
+    );
   }
   if (!isRecord(value)) {
     return value;
   }
 
-  const isOtherUser = isUserLike(value) && value.userId !== currentUserId;
+  const isOtherUser =
+    redactOtherUserContacts &&
+    isUserLike(value) &&
+    value.userId !== currentUserId;
   const result: UnknownRecord = {};
 
   for (const [key, nested] of Object.entries(value)) {
+    if (key === 'passwordHash') {
+      continue;
+    }
     if (
       isOtherUser &&
-      (key === 'email' || key === 'phoneNumber' || key === 'passwordHash')
+      (key === 'email' || key === 'phoneNumber')
     ) {
       continue;
     }
-    result[key] = strip(nested, currentUserId);
+    result[key] = strip(nested, currentUserId, redactOtherUserContacts);
   }
 
   return result;
@@ -50,8 +62,9 @@ export function protectUserContacts<T>(
   value: T,
   currentUser: AuthenticatedUser,
 ): T {
-  if (currentUser.role === UserRole.WORKSHOP_MANAGER) {
-    return value;
-  }
-  return strip(value, currentUser.userId) as T;
+  return strip(
+    value,
+    currentUser.userId,
+    currentUser.role !== UserRole.WORKSHOP_MANAGER,
+  ) as T;
 }

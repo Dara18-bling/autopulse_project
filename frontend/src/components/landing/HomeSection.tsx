@@ -1,14 +1,14 @@
 import React from 'react';
-import { ArrowDown, ArrowRight, Boxes, CalendarDays, Wrench } from 'lucide-react';
+import { ArrowDown, ArrowRight, CalendarDays, MapPin, ShieldCheck } from 'lucide-react';
 import { scrollToLandingSection } from './scroll';
 import { LandingLogo } from './LandingLogo';
 import { HeroArtwork } from './HeroArtwork';
 import { useBookingNavigation } from './useBookingNavigation';
 
 const HIGHLIGHTS = [
-  { icon: CalendarDays, label: 'Schedule appointments' },
-  { icon: Boxes, label: 'Monitor spare parts' },
-  { icon: Wrench, label: 'Track maintenance' },
+  { icon: CalendarDays, label: 'Booking that fits your day' },
+  { icon: ShieldCheck, label: 'Care for every drive' },
+  { icon: MapPin, label: 'Proudly serving Bacoor' },
 ] as const;
 
 export const HomeSection: React.FC = () => {
@@ -26,23 +26,17 @@ export const HomeSection: React.FC = () => {
 
           <div className="landing-hero__badge">
             <span className="landing-hero__badge-dot" aria-hidden="true" />
-            Smart Scheduling + Inventory Monitoring
+            Auto care in Bacoor City
           </div>
 
           <h1 id="home-heading" className="landing-hero__title">
-            Your Vehicle Care, <span>Smarter and Simpler.</span>
+            Reliable Care <span>For Every Drive.</span>
           </h1>
 
           <p className="landing-hero__subtitle">
-            Manage vehicle servicing, schedule appointments, monitor spare parts
-            inventory, and keep track of maintenance with one integrated workshop
-            management system.
-          </p>
-
-          <p className="landing-hero__intro">
-            AutoPulse connects every step of your workshop workflow—from the first
-            appointment to the final inspection—so each job stays on schedule and
-            every part stays accounted for.
+            Keep your car ready for the road with convenient service in Molino IV,
+            Bacoor. Choose the care your vehicle needs and book a time that works
+            for you.
           </p>
 
           <div className="landing-hero__actions">
@@ -52,7 +46,7 @@ export const HomeSection: React.FC = () => {
               onClick={() => bookService()}
               disabled={sessionLoading}
             >
-              {sessionLoading ? 'Checking session...' : 'Book a Service'}
+              {sessionLoading ? 'Getting things ready...' : 'Book a Service'}
               <ArrowRight size={18} aria-hidden="true" />
             </button>
             <a
@@ -68,7 +62,7 @@ export const HomeSection: React.FC = () => {
             </a>
           </div>
 
-          <ul className="landing-hero__highlights" aria-label="AutoPulse capabilities">
+          <ul className="landing-hero__highlights" aria-label="Customer benefits">
             {HIGHLIGHTS.map(({ icon: Icon, label }) => (
               <li key={label}>
                 <Icon size={16} strokeWidth={2} aria-hidden="true" />

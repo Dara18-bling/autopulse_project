@@ -4,6 +4,7 @@ export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1';
 
 export const TOKEN_STORAGE_KEY = 'autopulse_jwt_token';
+export const SESSION_EXPIRED_STORAGE_KEY = 'autopulse_session_expired_notice';
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -26,6 +27,7 @@ apiClient.interceptors.response.use(
     if (error.response?.status === 401) {
       const url = error.config?.url || '';
       if (!url.includes('/auth/login') && !url.includes('/auth/register')) {
+        sessionStorage.setItem(SESSION_EXPIRED_STORAGE_KEY, 'true');
         localStorage.removeItem(TOKEN_STORAGE_KEY);
         window.dispatchEvent(new Event('autopulse:unauthorized'));
       }

@@ -126,6 +126,22 @@ export const serviceTypesApi = {
 };
 
 export const appointmentsApi = {
+  getDaySlots: (params: { date: string; serviceTypeId: number; vehicleId?: number }) =>
+    apiClient
+      .get<Array<{
+        scheduledStart: string;
+        scheduledEnd: string;
+        available: boolean;
+        reason: 'AVAILABLE' | 'BOOKED' | 'OUTSIDE_HOURS';
+      }>>('/appointments/day-slots', { params })
+      .then((r) => r.data),
+  getSchedule: (params: { from: string; to: string }) =>
+    apiClient
+      .get<Array<Pick<Appointment, 'scheduledStart' | 'scheduledEnd' | 'status'>>>(
+        '/appointments/schedule',
+        { params },
+      )
+      .then((r) => r.data),
   list: (params?: { status?: AppointmentStatus; limit?: number }) =>
     apiClient
       .get<PaginatedResponse<Appointment>>('/appointments', { params })

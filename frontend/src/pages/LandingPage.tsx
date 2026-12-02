@@ -3,7 +3,6 @@ import { ContactSection } from '../components/landing/ContactSection';
 import { HomeSection } from '../components/landing/HomeSection';
 import { LandingFooter } from '../components/landing/LandingFooter';
 import { Navbar } from '../components/landing/Navbar';
-import { ProductsSection } from '../components/landing/ProductsSection';
 import { ServicesSection } from '../components/landing/ServicesSection';
 import '../components/landing/landing.css';
 
@@ -23,7 +22,6 @@ export const LandingPage: React.FC = () => {
       <main>
         <HomeSection />
         <ServicesSection />
-        <ProductsSection />
         <ContactSection />
       </main>
       <LandingFooter />

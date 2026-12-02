@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import {
   IsEmail,
   IsNotEmpty,
@@ -14,6 +15,9 @@ export class RegisterDto {
   @MaxLength(100)
   fullName: string;
 
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
   @IsEmail({}, { message: 'Provide a valid email address.' })
   @IsNotEmpty({ message: 'Email is required.' })
   @MaxLength(150)

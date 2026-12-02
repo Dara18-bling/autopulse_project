@@ -33,7 +33,14 @@ export const App: React.FC = () => {
               </ProtectedRoute>
             }
           >
-            <Route path="/dashboard" element={<DashboardPage />} />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute allowedRoles={['TECHNICIAN', 'WORKSHOP_MANAGER']}>
+                <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
             <Route
               path="/vehicles"
               element={

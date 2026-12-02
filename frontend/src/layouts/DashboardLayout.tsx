@@ -30,7 +30,7 @@ const NAV_ITEMS: NavItem[] = [
     to: '/dashboard',
     label: 'Dashboard',
     icon: <LayoutDashboard size={17} />,
-    roles: ['CUSTOMER', 'TECHNICIAN', 'WORKSHOP_MANAGER'],
+    roles: ['TECHNICIAN', 'WORKSHOP_MANAGER'],
   },
   {
     to: '/vehicles',
@@ -107,7 +107,6 @@ export const DashboardLayout: React.FC = () => {
       <aside className="sidebar">
         <div className="sidebar-brand">
           <h1>AutoPulse</h1>
-          <span>Workshop Management</span>
         </div>
         <div className="sidebar-actions">
           <button

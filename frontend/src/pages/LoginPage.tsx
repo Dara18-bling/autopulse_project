@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff } from 'lucide-react';
-import { extractApiError } from '../api/client';
+import { extractApiError, SESSION_EXPIRED_STORAGE_KEY } from '../api/client';
+import { AuthLayout } from '../components/auth/AuthLayout';
 import { getRoleHomePath } from '../components/ProtectedRoute';
 import { useAuth } from '../context/AuthContext';
 
@@ -11,95 +12,150 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [passwordFocused, setPasswordFocused] = useState(false);
-  const [passwordToggleUsed, setPasswordToggleUsed] = useState(false);
   const [error, setError] = useState('');
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const showSessionExpiredNotice = () => {
+      if (sessionStorage.getItem(SESSION_EXPIRED_STORAGE_KEY) !== 'true') return;
+      sessionStorage.removeItem(SESSION_EXPIRED_STORAGE_KEY);
+      setSessionExpired(true);
+    };
+    showSessionExpiredNotice();
+    window.addEventListener('autopulse:unauthorized', showSessionExpiredNotice);
+    return () => window.removeEventListener('autopulse:unauthorized', showSessionExpiredNotice);
+  }, []);
 
   if (!loading && user) {
     return <Navigate to={getRoleHomePath(user.role)} replace />;
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  if (loading) {
+    return (
+      <AuthLayout
+        variant="login"
+        eyebrow="Secure account access"
+        title="Welcome Back"
+        description="Checking your AutoPulse session..."
+        footer={null}
+      >
+        <p className="auth-session-loading" role="status">
+          <LoaderCircle size={18} aria-hidden="true" /> Restoring your session
+        </p>
+      </AuthLayout>
+    );
+  }
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (submitting) return;
+
     setError('');
     setSubmitting(true);
+    const normalizedEmail = email.trim().toLowerCase();
+    setEmail(normalizedEmail);
+
     try {
-      const user = await login(email, password);
-      navigate(getRoleHomePath(user.role), { replace: true });
-    } catch (err) {
-      setError(extractApiError(err));
+      const account = await login(normalizedEmail, password);
+      navigate(getRoleHomePath(account.role), { replace: true });
+    } catch (submitError) {
+      setError(extractApiError(submitError));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <h2 style={{ marginTop: 0, marginBottom: 4 }}>AutoPulse Sign In</h2>
-        <p className="page-subtitle" style={{ marginBottom: 18 }}>
-          Smart Scheduling and Inventory Monitoring System
+    <AuthLayout
+      variant="login"
+      eyebrow="AutoPulse account"
+      title="Welcome Back"
+      description="Sign in to manage your vehicle services and appointments."
+      footer={
+        <>
+          New to AutoPulse? <Link to="/register">Create an Account</Link>
+        </>
+      }
+    >
+      {sessionExpired && (
+        <p className="auth-form__alert" role="status" aria-live="polite">
+          Your session expired. Please sign in again.
         </p>
+      )}
+      <form className="auth-form" onSubmit={handleSubmit}>
+        {error && (
+          <p className="auth-form__alert" role="alert" aria-live="assertive">
+            {error}
+          </p>
+        )}
 
-        {error && <div className="alert alert-error">{error}</div>}
+        <div className="auth-form__field">
+          <label className="auth-form__label" htmlFor="login-email">
+            Email Address
+          </label>
+          <input
+            className="auth-form__input"
+            id="login-email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={150}
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            onBlur={(event) =>
+              setEmail(event.currentTarget.value.trim().toLowerCase())
+            }
+            placeholder="you@example.com"
+          />
+        </div>
 
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="email">Email Address</label>
+        <div className="auth-form__field">
+          <label className="auth-form__label" htmlFor="login-password">
+            Password
+          </label>
+          <div className="auth-form__input-wrap">
             <input
-              id="email"
-              type="email"
+              className="auth-form__input"
+              id="login-password"
+              name="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@autopulse.local"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="Enter your password"
             />
+            <button
+              className="auth-form__toggle"
+              type="button"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword((visible) => !visible)}
+            >
+              {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+            </button>
           </div>
-          <div className="form-group">
-            <label htmlFor="password">Password</label>
-            <div className="password-input-wrap">
-              <input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={password}
-                onFocus={() => setPasswordFocused(true)}
-                onBlur={() => setPasswordFocused(false)}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-              />
-              {(passwordFocused || passwordToggleUsed) && (
-                <button
-                  type="button"
-                  className="password-visibility-toggle"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  aria-pressed={showPassword}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    setPasswordToggleUsed(true);
-                    setShowPassword((visible) => !visible);
-                  }}
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              )}
-            </div>
-          </div>
-          <button
-            type="submit"
-            className="btn btn-primary"
-            style={{ width: '100%', marginTop: 8 }}
-            disabled={submitting}
-          >
-            {submitting ? 'Signing in...' : 'Sign In'}
-          </button>
-        </form>
+        </div>
 
-        <p style={{ fontSize: 13, marginTop: 16, textAlign: 'center' }}>
-          New customer? <Link to="/register">Create an account</Link>
-        </p>
-      </div>
-    </div>
+        <button
+          className="auth-form__submit"
+          type="submit"
+          disabled={submitting}
+        >
+          {submitting ? (
+            <>
+              <LoaderCircle className="auth-spinner" size={18} aria-hidden="true" />
+              Signing in...
+            </>
+          ) : (
+            'Sign In'
+          )}
+        </button>
+      </form>
+    </AuthLayout>
   );
 };
