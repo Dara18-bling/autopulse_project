@@ -27,3 +27,11 @@ The searchable local Philippines make/model list lives in
 `frontend/src/data/philippineVehicles.ts`. It is a convenience list for common
 and locally represented vehicles, not a restriction on vehicle ownership: select
 `Other` to enter older, imported, or unlisted makes and models.
+
+## Service catalog images
+
+Service image uploads are stored under the backend `uploads/service-images`
+directory by default and served from `/uploads`. Set `UPLOAD_DIR` to use another
+storage root, and set `SERVICE_IMAGE_MAX_BYTES` to change the upload limit (the
+default is 5 MiB). Before using the image and appointment snapshot fields, apply
+the additive migration with `npm run migration:run` from `backend`.

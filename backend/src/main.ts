@@ -2,9 +2,11 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import helmet from 'helmet';
+import * as express from 'express';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/http-exception.filter';
 import { createAppValidationPipe } from './common/pipes/validation.pipe';
+import { uploadsDirectory } from './service-types/service-image-storage';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -13,6 +15,11 @@ async function bootstrap() {
     const configService = app.get(ConfigService);
 
     app.use(helmet());
+    app.use('/uploads', express.static(uploadsDirectory(), {
+      dotfiles: 'deny',
+      index: false,
+      setHeaders: (response) => response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'),
+    }));
 
     const frontendUrl =
       configService.get<string>('FRONTEND_URL') || 'http://localhost:8443';

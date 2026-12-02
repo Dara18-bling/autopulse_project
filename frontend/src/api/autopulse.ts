@@ -44,8 +44,8 @@ export const authApi = {
 };
 
 export const dashboardApi = {
-  getSummary: () =>
-    apiClient.get<DashboardSummary>('/dashboard/summary').then((r) => r.data),
+  getSummary: (salesPeriod: 'year' | 'month' | 'week' = 'year') =>
+    apiClient.get<DashboardSummary>('/dashboard/summary', { params: { salesPeriod } }).then((r) => r.data),
 };
 
 export const usersApi = {
@@ -111,17 +111,36 @@ export const serviceTypesApi = {
     apiClient
       .get<PaginatedResponse<ServiceType>>('/service-types', { params })
       .then((r) => r.data),
+  listManager: (params?: { includeInactive?: boolean; search?: string; limit?: number }) =>
+    apiClient
+      .get<PaginatedResponse<ServiceType>>('/service-types/manage', { params })
+      .then((r) => r.data),
   create: (payload: {
     serviceName: string;
     description?: string;
     estimatedDuration: number;
     basePrice: number;
-    recommendedIntervalKm?: number;
-    recommendedIntervalMonths?: number;
+    recommendedIntervalKm?: number | null;
+    recommendedIntervalMonths?: number | null;
     isActive?: boolean;
-  }) => apiClient.post<ServiceType>('/service-types', payload).then((r) => r.data),
-  update: (id: number, payload: Partial<ServiceType>) =>
-    apiClient.patch<ServiceType>(`/service-types/${id}`, payload).then((r) => r.data),
+    imageType?: 'built_in' | 'custom';
+    imagePath?: string;
+  }, imageFile?: File) => {
+    const form = new FormData();
+    Object.entries(payload).forEach(([key, value]) => {
+      if (value !== undefined) form.append(key, value === null ? '' : String(value));
+    });
+    if (imageFile) form.append('image', imageFile);
+    return apiClient.post<ServiceType>('/service-types', form, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data);
+  },
+  update: (id: number, payload: Partial<ServiceType>, imageFile?: File) => {
+    const form = new FormData();
+    Object.entries(payload).forEach(([key, value]) => {
+      if (value !== undefined) form.append(key, value === null ? '' : String(value));
+    });
+    if (imageFile) form.append('image', imageFile);
+    return apiClient.patch<ServiceType>(`/service-types/${id}`, form, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data);
+  },
   remove: (id: number) => apiClient.delete(`/service-types/${id}`),
 };
 

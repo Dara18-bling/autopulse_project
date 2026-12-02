@@ -527,6 +527,10 @@ export class ReservationsService {
         customerUserId: vehicle.ownerUserId,
         vehicleId: vehicle.vehicleId,
         serviceTypeId: serviceType.serviceTypeId,
+        serviceNameSnapshot: serviceType.serviceName,
+        serviceDescriptionSnapshot: serviceType.description,
+        estimatedDurationSnapshot: serviceType.estimatedDuration,
+        basePriceSnapshot: serviceType.basePrice,
         technicianId,
         scheduledStart: start,
         scheduledEnd: end,
@@ -741,6 +745,10 @@ export class ReservationsService {
         }
         nextServiceType = foundService;
         appt.serviceTypeId = foundService.serviceTypeId;
+        appt.serviceNameSnapshot = foundService.serviceName;
+        appt.serviceDescriptionSnapshot = foundService.description;
+        appt.estimatedDurationSnapshot = foundService.estimatedDuration;
+        appt.basePriceSnapshot = foundService.basePrice;
       }
 
       let nextStart = appt.scheduledStart;

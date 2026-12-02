@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { LandingLogo } from '../components/landing/LandingLogo';
 import { UserRole } from '../types';
 
 interface NavItem {
@@ -103,10 +104,11 @@ export const DashboardLayout: React.FC = () => {
   };
 
   return (
-    <div className="layout-shell">
-      <aside className="sidebar">
+    <div className={`layout-shell${user.role === 'WORKSHOP_MANAGER' ? ' manager-layout' : ''}`}>
+      {user.role === 'WORKSHOP_MANAGER' && isMenuOpen && <button type="button" className="manager-nav-overlay" aria-label="Close navigation menu" onClick={() => setIsMenuOpen(false)} />}
+      <aside className={`sidebar${user.role === 'WORKSHOP_MANAGER' ? ` manager-sidebar${isMenuOpen ? ' is-open' : ''}` : ''}`}>
         <div className="sidebar-brand">
-          <h1>AutoPulse</h1>
+          <LandingLogo onDark />
         </div>
         <div className="sidebar-actions">
           <button
@@ -160,6 +162,13 @@ export const DashboardLayout: React.FC = () => {
       </aside>
       <div className="main-area">
         <header className="topbar">
+          {user.role === 'WORKSHOP_MANAGER' && <button
+            type="button"
+            className="manager-nav-toggle"
+            aria-label={isMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={isMenuOpen}
+            onClick={() => setIsMenuOpen((open) => !open)}
+          >{isMenuOpen ? <X size={20} /> : <Menu size={20} />}</button>}
           <div>
             <strong>{user.fullName}</strong>{' '}
             <span className="badge badge-blue">

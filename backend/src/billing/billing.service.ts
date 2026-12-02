@@ -58,14 +58,14 @@ export class BillingService {
   ) {}
 
   private computeLaborCost(appt: Appointment, override?: number) {
-    const basePriceCents = toCents(appt.serviceType?.basePrice ?? 0);
+    const basePriceCents = toCents(appt.basePriceSnapshot ?? appt.serviceType?.basePrice ?? 0);
     if (override !== undefined) {
       return centsToAmount(toCents(override));
     }
 
     const laborHoursHundredths = toHundredths(appt.laborHours ?? 0);
     const estimatedDuration = BigInt(
-      Number(appt.serviceType?.estimatedDuration ?? 0),
+      Number(appt.estimatedDurationSnapshot ?? appt.serviceType?.estimatedDuration ?? 0),
     );
     if (
       laborHoursHundredths <= 0n ||

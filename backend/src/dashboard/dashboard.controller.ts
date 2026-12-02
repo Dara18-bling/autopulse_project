@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -10,7 +10,10 @@ export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   @Get('summary')
-  getSummary(@CurrentUser() currentUser: AuthenticatedUser) {
-    return this.dashboardService.getSummary(currentUser);
+  getSummary(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Query('salesPeriod') salesPeriod?: string,
+  ) {
+    return this.dashboardService.getSummary(currentUser, salesPeriod);
   }
 }

@@ -72,6 +72,8 @@ export interface ServiceType {
   recommendedIntervalKm: number | null;
   recommendedIntervalMonths: number | null;
   isActive: boolean;
+  imagePath: string | null;
+  imageType: 'built_in' | 'custom' | null;
 }
 
 export interface InventoryItem {
@@ -144,6 +146,10 @@ export interface Appointment {
   customerUserId: number;
   vehicleId: number;
   serviceTypeId: number;
+  serviceNameSnapshot?: string | null;
+  serviceDescriptionSnapshot?: string | null;
+  estimatedDurationSnapshot?: number | null;
+  basePriceSnapshot?: number | null;
   technicianId: number | null;
   scheduledStart: string;
   scheduledEnd: string;
@@ -208,4 +214,17 @@ export interface DashboardSummary {
   assignedTotal?: number;
   activeServices?: number;
   completedServices?: number;
+  userAccountsCount?: number;
+  productsCount?: number;
+  invoicesCount?: number;
+  reservations?: Array<Pick<Appointment, 'appointmentId' | 'scheduledStart' | 'status' | 'serviceNameSnapshot'> & {
+    customer?: Pick<UserAccount, 'fullName'>;
+    vehicle?: Pick<Vehicle, 'plateNumber'>;
+    serviceType?: Pick<ServiceType, 'serviceName'>;
+  }>;
+  pendingPayments?: Array<{ invoiceId: number; customerName: string; amount: number; paymentStatus: PaymentStatus }>;
+  topProducts?: Array<{ id: number; name: string; quantity: number }>;
+  topServices?: Array<{ id: number; name: string; bookings: number }>;
+  salesPeriod?: 'year' | 'month' | 'week';
+  sales?: Array<{ label: string; serviceSales: number; productSales: number }>;
 }

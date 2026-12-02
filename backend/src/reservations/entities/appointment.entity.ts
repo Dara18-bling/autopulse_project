@@ -40,6 +40,18 @@ export class Appointment {
   @Column({ type: 'int', unsigned: true })
   serviceTypeId: number;
 
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  serviceNameSnapshot: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  serviceDescriptionSnapshot: string | null;
+
+  @Column({ type: 'int', unsigned: true, nullable: true })
+  estimatedDurationSnapshot: number | null;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  basePriceSnapshot: number | null;
+
   @Index('IDX_appointments_technician_id')
   @Column({ type: 'int', unsigned: true, nullable: true })
   technicianId: number | null;

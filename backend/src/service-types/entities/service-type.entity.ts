@@ -44,6 +44,12 @@ export class ServiceType {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  imagePath: string | null;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  imageType: 'built_in' | 'custom' | null;
+
   @CreateDateColumn({ type: 'datetime' })
   createdAt: Date;
 

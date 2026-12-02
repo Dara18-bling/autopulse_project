@@ -146,7 +146,7 @@ export const BillingPage: React.FC = () => {
                   {eligibleAppointments.map((a) => (
                     <option key={a.appointmentId} value={a.appointmentId}>
                       #{a.appointmentId} — {a.vehicle?.plateNumber} (
-                      {a.serviceType?.serviceName})
+                      {a.serviceNameSnapshot ?? a.serviceType?.serviceName})
                     </option>
                   ))}
                 </select>
@@ -202,7 +202,7 @@ export const BillingPage: React.FC = () => {
                         Appt #{inv.appointmentId} —{' '}
                         <strong>{inv.appointment?.vehicle?.plateNumber}</strong>
                         <div style={{ fontSize: 12, color: '#64748b' }}>
-                          {inv.appointment?.serviceType?.serviceName}
+                          {inv.appointment?.serviceNameSnapshot ?? inv.appointment?.serviceType?.serviceName}
                         </div>
                       </td>
                       <td>₱{Number(inv.laborCost).toLocaleString()}</td>

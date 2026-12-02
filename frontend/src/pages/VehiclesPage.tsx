@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { maintenanceApi, usersApi, vehiclesApi } from '../api/autopulse';
+import { RefreshCw } from 'lucide-react';
+import { maintenanceApi, vehiclesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
@@ -8,13 +9,13 @@ import {
   PHILIPPINE_VEHICLE_MAKES,
   PHILIPPINE_VEHICLE_MODELS,
 } from '../data/philippineVehicles';
-import { Appointment, MaintenanceReminder, UserAccount, Vehicle } from '../types';
+import { Appointment, MaintenanceReminder, Vehicle } from '../types';
 
 export const VehiclesPage: React.FC = () => {
   const { user } = useAuth();
   const isManager = user?.role === 'WORKSHOP_MANAGER';
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [customers, setCustomers] = useState<UserAccount[]>([]);
+  const [vehicleSearch, setVehicleSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -36,15 +37,11 @@ export const VehiclesPage: React.FC = () => {
     reminders: MaintenanceReminder[];
   } | null>(null);
 
-  const loadData = async () => {
+  const loadData = async (search = vehicleSearch) => {
     setLoading(true);
     try {
-      const res = await vehiclesApi.list({ limit: 50 });
+      const res = await vehiclesApi.list({ limit: 100, search: isManager ? search : undefined });
       setVehicles(res.data);
-      if (isManager) {
-        const usersRes = await usersApi.list({ role: 'CUSTOMER', limit: 100 });
-        setCustomers(usersRes.data);
-      }
     } catch (err) {
       setError(extractApiError(err));
     } finally {
@@ -53,8 +50,9 @@ export const VehiclesPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadData();
-  }, [isManager]);
+    const timer = window.setTimeout(() => loadData(vehicleSearch), 250);
+    return () => window.clearTimeout(timer);
+  }, [isManager, vehicleSearch]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,7 +163,9 @@ export const VehiclesPage: React.FC = () => {
         <div>
           <h2>{isManager ? 'Vehicle Management' : 'My Vehicles'}</h2>
           <p className="page-subtitle">
-            Register vehicles, update odometer mileage, and inspect maintenance history
+            {isManager
+              ? 'Browse registered vehicle information, ownership, mileage, and service records.'
+              : 'Register vehicles, update odometer mileage, and inspect maintenance history'}
           </p>
         </div>
       </div>
@@ -173,27 +173,10 @@ export const VehiclesPage: React.FC = () => {
       {error && <div className="alert alert-error">{error}</div>}
       {message && <div className="alert alert-success">{message}</div>}
 
-      <div className="card">
+      {!isManager && <div className="card">
         <h3 className="card-title">Register Vehicle</h3>
         <form onSubmit={handleCreate}>
           <div className="form-grid">
-            {isManager && (
-              <div className="form-group">
-                <label>Owner (Customer)</label>
-                <select
-                  required
-                  value={ownerUserId}
-                  onChange={(e) => setOwnerUserId(e.target.value)}
-                >
-                  <option value="">Select customer...</option>
-                  {customers.map((c) => (
-                    <option key={c.userId} value={c.userId}>
-                      {c.fullName} ({c.email})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
             <div className="form-group">
               <label htmlFor="vehicle-plate-number">Plate Number</label>
               <input
@@ -317,10 +300,22 @@ export const VehiclesPage: React.FC = () => {
             Add Vehicle
           </button>
         </form>
-      </div>
+      </div>}
 
       <div className="card">
         <h3 className="card-title">Registered Vehicles</h3>
+        {isManager && <div className="vehicle-search-bar">
+          <input
+            type="search"
+            aria-label="Search registered vehicles"
+            placeholder="Search vehicles by related words or letters..."
+            value={vehicleSearch}
+            onChange={(event) => setVehicleSearch(event.target.value)}
+          />
+          <button type="button" className="btn btn-secondary vehicle-refresh-button" onClick={() => loadData(vehicleSearch)} disabled={loading} aria-label="Refresh vehicles" title="Refresh vehicles">
+            <RefreshCw size={16} />
+          </button>
+        </div>}
         {loading ? (
           <p>Loading vehicles...</p>
         ) : (
@@ -328,6 +323,7 @@ export const VehiclesPage: React.FC = () => {
             <table>
               <thead>
                 <tr>
+                  {isManager && <th>Vehicle ID</th>}
                   <th>Plate</th>
                   <th>Vehicle</th>
                   <th>Year</th>
@@ -339,11 +335,12 @@ export const VehiclesPage: React.FC = () => {
               <tbody>
                 {vehicles.length === 0 ? (
                   <tr>
-                    <td colSpan={isManager ? 6 : 5}>No vehicles found.</td>
+                    <td colSpan={isManager ? 7 : 5}>No vehicles found.</td>
                   </tr>
                 ) : (
                   vehicles.map((v) => (
                     <tr key={v.vehicleId}>
+                      {isManager && <td>#{v.vehicleId}</td>}
                       <td><strong>{v.plateNumber}</strong></td>
                       <td>
                         {v.make} {v.model}
@@ -413,7 +410,7 @@ export const VehiclesPage: React.FC = () => {
               <ul>
                 {historyData.completedServices.map((s) => (
                   <li key={s.appointmentId} style={{ marginBottom: 8 }}>
-                    <strong>{s.serviceType?.serviceName}</strong> —{' '}
+                    <strong>{s.serviceNameSnapshot ?? s.serviceType?.serviceName}</strong> —{' '}
                     {s.dateCompleted
                       ? new Date(s.dateCompleted).toLocaleDateString()
                       : new Date(s.scheduledStart).toLocaleDateString()}{' '}

@@ -193,7 +193,7 @@ export const VehicleServicesPage: React.FC = () => {
                         <strong>{s.vehicle?.plateNumber}</strong>{' '}
                         {s.vehicle?.make} {s.vehicle?.model}
                       </td>
-                      <td>{s.serviceType?.serviceName}</td>
+                      <td>{s.serviceNameSnapshot ?? s.serviceType?.serviceName}</td>
                       <td>{s.technician?.user?.fullName || 'Unassigned'}</td>
                       <td>
                         <StatusBadge status={s.status} />

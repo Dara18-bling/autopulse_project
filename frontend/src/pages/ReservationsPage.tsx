@@ -447,7 +447,7 @@ export const ReservationsPage: React.FC = () => {
                           {a.customer?.fullName}
                         </div>
                       </td>
-                      <td>{a.serviceType?.serviceName}</td>
+                      <td>{a.serviceNameSnapshot ?? a.serviceType?.serviceName}</td>
                       <td>
                         {new Date(a.scheduledStart).toLocaleString()}
                         <div style={{ fontSize: 12, color: '#64748b' }}>

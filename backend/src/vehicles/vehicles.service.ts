@@ -158,12 +158,12 @@ export class VehiclesService {
     if (query.search?.trim()) {
       const term = `%${query.search.trim()}%`;
       qb.andWhere(
-        '(vehicle.plateNumber LIKE :term OR vehicle.make LIKE :term OR vehicle.model LIKE :term)',
+        '(CAST(vehicle.vehicleId AS CHAR) LIKE :term OR vehicle.plateNumber LIKE :term OR vehicle.make LIKE :term OR vehicle.model LIKE :term OR CAST(vehicle.year AS CHAR) LIKE :term OR CAST(vehicle.currentMileage AS CHAR) LIKE :term OR owner.fullName LIKE :term)',
         { term },
       );
     }
 
-    qb.orderBy('vehicle.vehicleId', 'DESC')
+    qb.orderBy('vehicle.vehicleId', currentUser.role === UserRole.WORKSHOP_MANAGER ? 'ASC' : 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
 

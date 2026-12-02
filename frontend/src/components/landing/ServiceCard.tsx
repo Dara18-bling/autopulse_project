@@ -1,12 +1,13 @@
 import React from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 
 interface ServiceCardProps {
   title: string;
   description: string;
-  icon: LucideIcon;
-  workshopName?: string;
+  image: string;
+  duration: number;
+  price: number;
+  onImageError: (event: React.SyntheticEvent<HTMLImageElement>) => void;
   onBook: () => void;
   sessionLoading: boolean;
 }
@@ -14,17 +15,18 @@ interface ServiceCardProps {
 export const ServiceCard: React.FC<ServiceCardProps> = ({
   title,
   description,
-  icon: Icon,
-  workshopName,
+  image,
+  duration,
+  price,
+  onImageError,
   onBook,
   sessionLoading,
 }) => (
   <article className="service-card">
-    <span className="service-card__icon" aria-hidden="true">
-      <Icon size={26} strokeWidth={1.9} />
-    </span>
+    <img className="service-card__image" src={image} alt={`${title} illustration`} loading="lazy" decoding="async" onError={onImageError} />
     <h3 className="service-card__title">{title}</h3>
-    <p className="service-card__description">{description}</p>
+    {description && <p className="service-card__description">{description}</p>}
+    <div className="service-card__details"><span>{duration} min</span><strong>₱{price.toLocaleString()}</strong></div>
     <button
       type="button"
       className="service-card__cta"
@@ -32,7 +34,7 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
       disabled={sessionLoading}
       aria-label={`Book ${title}`}
     >
-      {workshopName ? 'Book this service' : 'Book a Service'}
+      Book this service
       <ArrowUpRight size={16} aria-hidden="true" />
     </button>
   </article>
