@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { RefreshCw, Search } from 'lucide-react';
 import { inventoryApi, vehicleServicesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
@@ -23,6 +24,7 @@ export const VehicleServicesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [serviceSearch, setServiceSearch] = useState('');
 
   const [serviceProgress, setServiceProgress] = useState<ServiceProgress | ''>('');
   const [odometerReading, setOdometerReading] = useState('');
@@ -33,6 +35,22 @@ export const VehicleServicesPage: React.FC = () => {
 
   const [partItemId, setPartItemId] = useState('');
   const [partQty, setPartQty] = useState(1);
+
+  const searchText = serviceSearch.trim().toLowerCase();
+  const visibleServices = services.filter((service) => {
+    if (!searchText) return true;
+    return [
+      service.appointmentId,
+      service.vehicle?.plateNumber,
+      service.vehicle?.make,
+      service.vehicle?.model,
+      service.serviceNameSnapshot,
+      service.serviceType?.serviceName,
+      service.technician?.user?.fullName,
+      service.status,
+      service.serviceProgress,
+    ].some((value) => String(value ?? '').toLowerCase().includes(searchText));
+  });
 
   const loadData = async () => {
     setLoading(true);
@@ -164,6 +182,30 @@ export const VehicleServicesPage: React.FC = () => {
 
       <div className="card">
         <h3 className="card-title">Service Records</h3>
+        {user?.role === 'WORKSHOP_MANAGER' && (
+          <div className="service-record-search-bar">
+            <label className="reservation-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                value={serviceSearch}
+                onChange={(event) => setServiceSearch(event.target.value)}
+                placeholder="Search service records"
+                aria-label="Search service records"
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-secondary vehicle-refresh-button"
+              onClick={() => void loadData()}
+              disabled={loading}
+              aria-label="Refresh service records"
+              title="Refresh service records"
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {loading ? (
           <p>Loading service records...</p>
         ) : (
@@ -185,8 +227,12 @@ export const VehicleServicesPage: React.FC = () => {
                   <tr>
                     <td colSpan={7}>No service appointments found.</td>
                   </tr>
+                ) : visibleServices.length === 0 ? (
+                  <tr>
+                    <td colSpan={7}>No service records match your search.</td>
+                  </tr>
                 ) : (
-                  services.map((s) => (
+                  visibleServices.map((s) => (
                     <tr key={s.appointmentId}>
                       <td>#{s.appointmentId}</td>
                       <td>

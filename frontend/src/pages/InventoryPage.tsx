@@ -3,6 +3,7 @@ import { inventoryApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
+import { acknowledgeManagerNotification } from '../utils/managerNotifications';
 import {
   InventoryItem,
   InventoryTransaction,
@@ -55,7 +56,7 @@ export const InventoryPage: React.FC = () => {
     setError('');
     setMessage('');
     try {
-      await inventoryApi.create({
+      const createdItem = await inventoryApi.create({
         sku,
         itemName,
         category,
@@ -65,6 +66,9 @@ export const InventoryPage: React.FC = () => {
         unitCost: Number(unitCost),
         supplierName: supplierName || undefined,
       });
+      if (isManager) {
+        acknowledgeManagerNotification('inventory', createdItem.itemId);
+      }
       setSku('');
       setItemName('');
       setSupplierName('');
@@ -98,6 +102,7 @@ export const InventoryPage: React.FC = () => {
         quantity: qty,
         notes,
       });
+      if (isManager) acknowledgeManagerNotification('inventory', item.itemId);
       setMessage(`Recorded ${transactionType} for ${item.sku}.`);
       await loadAll();
     } catch (err) {
@@ -110,6 +115,7 @@ export const InventoryPage: React.FC = () => {
     setError('');
     try {
       await inventoryApi.remove(item.itemId);
+      if (isManager) acknowledgeManagerNotification('inventory', item.itemId);
       setMessage(`Processed removal for ${item.sku}.`);
       await loadAll();
     } catch (err) {

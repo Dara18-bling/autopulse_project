@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { ChevronDown, Filter, RefreshCw, Search } from 'lucide-react';
 import {
   appointmentsApi,
   serviceTypesApi,
@@ -10,6 +11,7 @@ import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import { BusySchedule, formatCalendarDate, ScheduleCalendar } from '../components/ScheduleCalendar';
 import { useAuth } from '../context/AuthContext';
+import { acknowledgeManagerNotification } from '../utils/managerNotifications';
 import {
   Appointment,
   AppointmentStatus,
@@ -24,12 +26,19 @@ export const ReservationsPage: React.FC = () => {
   const prefillApplied = useRef(false);
   const isManager = user?.role === 'WORKSHOP_MANAGER';
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [noTechnicianNoticeId, setNoTechnicianNoticeId] = useState<number | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [services, setServices] = useState<ServiceType[]>([]);
   const [technicians, setTechnicians] = useState<Technician[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [showBookingCard, setShowBookingCard] = useState(false);
+  const [appointmentSearch, setAppointmentSearch] = useState('');
+  const [appointmentStatusFilter, setAppointmentStatusFilter] = useState<
+    'ALL' | 'PENDING' | 'CONFIRMED' | 'CANCELLED'
+  >('ALL');
+  const [isAppointmentFilterOpen, setIsAppointmentFilterOpen] = useState(false);
 
   const [vehicleId, setVehicleId] = useState('');
   const [serviceTypeId, setServiceTypeId] = useState('');
@@ -155,6 +164,36 @@ export const ReservationsPage: React.FC = () => {
   const selectedService = services.find(
     (service) => String(service.serviceTypeId) === serviceTypeId,
   );
+  const appointmentsForDisplay = isManager
+    ? appointments
+    : [...appointments].sort(
+        (first, second) =>
+          new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime(),
+      );
+  const visibleAppointments = appointmentsForDisplay.filter((appointment) => {
+    if (
+      !isManager &&
+      appointmentStatusFilter !== 'ALL' &&
+      appointment.status !== appointmentStatusFilter
+    ) {
+      return false;
+    }
+    const searchText = appointmentSearch.trim().toLowerCase();
+    if (!searchText) return true;
+    const searchableValues = [
+      appointment.appointmentId,
+      appointment.vehicle?.plateNumber,
+      appointment.vehicle?.make,
+      appointment.vehicle?.model,
+      appointment.serviceNameSnapshot,
+      appointment.serviceType?.serviceName,
+      appointment.status,
+      new Date(appointment.scheduledStart).toLocaleString(),
+    ];
+    return searchableValues.some((value) =>
+      String(value ?? '').toLowerCase().includes(searchText),
+    );
+  });
 
   const handleBook = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,16 +216,20 @@ export const ReservationsPage: React.FC = () => {
     }
     setSubmitting(true);
     try {
-      await appointmentsApi.create({
+      const createdAppointment = await appointmentsApi.create({
         vehicleId: Number(vehicleId),
         serviceTypeId: Number(serviceTypeId),
         scheduledStart: new Date(scheduledStart).toISOString(),
         technicianId: isManager && technicianId ? Number(technicianId) : undefined,
         customerNotes: customerNotes || undefined,
       });
+      if (isManager) {
+        acknowledgeManagerNotification('reservation', createdAppointment.appointmentId);
+      }
       setCustomerNotes('');
       setScheduledStart('');
       setMessage('Reservation submitted successfully.');
+      if (!isManager) setShowBookingCard(false);
       if (!isManager) setScheduleRefresh((revision) => revision + 1);
       await loadAll();
     } catch (err) {
@@ -200,14 +243,41 @@ export const ReservationsPage: React.FC = () => {
   const handleAssignTechnician = async (apptId: number, techIdStr: string) => {
     setError('');
     setMessage('');
+    const selectedTechnicianId = techIdStr ? Number(techIdStr) : null;
+    const selectedTechnician = technicians.find(
+      (technician) => technician.technicianId === selectedTechnicianId,
+    ) ?? null;
+    const previousAppointment = appointments.find(
+      (appointment) => appointment.appointmentId === apptId,
+    );
+
+    setAppointments((current) =>
+      current.map((appointment) =>
+        appointment.appointmentId === apptId
+          ? {
+              ...appointment,
+              technicianId: selectedTechnicianId,
+              technician: selectedTechnician,
+            }
+          : appointment,
+      ),
+    );
+
     try {
       await appointmentsApi.update(apptId, {
-        technicianId: techIdStr ? Number(techIdStr) : null,
+        technicianId: selectedTechnicianId,
       });
-      setMessage(`Updated technician assignment for appointment #${apptId}.`);
-      setScheduleRefresh((revision) => revision + 1);
-      await loadAll();
     } catch (err) {
+      if (previousAppointment) {
+        setAppointments((current) =>
+          current.map((appointment) =>
+            appointment.appointmentId === apptId &&
+            appointment.technicianId === selectedTechnicianId
+              ? previousAppointment
+              : appointment,
+          ),
+        );
+      }
       setError(extractApiError(err));
     }
   };
@@ -216,6 +286,24 @@ export const ReservationsPage: React.FC = () => {
     apptId: number,
     status: AppointmentStatus,
   ) => {
+    if (status === 'CONFIRMED') {
+      const appointment = appointments.find((item) => item.appointmentId === apptId);
+      if (!appointment?.technicianId) {
+        setNoTechnicianNoticeId(apptId);
+        return;
+      }
+      const technicianName = technicians.find(
+        (technician) => technician.technicianId === appointment.technicianId,
+      )?.user?.fullName;
+      if (
+        !window.confirm(
+          `Confirm reservation #${apptId} with ${technicianName || 'the selected technician'}?`,
+        )
+      ) {
+        return;
+      }
+    }
+    setNoTechnicianNoticeId(null);
     if (
       status === 'CANCELLED' &&
       !window.confirm(`Cancel appointment #${apptId}?`)
@@ -226,6 +314,7 @@ export const ReservationsPage: React.FC = () => {
     setMessage('');
     try {
       await appointmentsApi.update(apptId, { status });
+      acknowledgeManagerNotification('reservation', apptId);
       setMessage(`Appointment #${apptId} marked ${status}.`);
       setScheduleRefresh((revision) => revision + 1);
       await loadAll();
@@ -241,17 +330,29 @@ export const ReservationsPage: React.FC = () => {
           <h2>{isManager ? 'Reservation Management' : 'My Reservations'}</h2>
           <p className="page-subtitle">
             {isManager
-              ? 'Schedule vehicle appointments and manage technician assignments'
+              ? 'Review customer reservations and manage technician assignments'
               : 'Choose a slot from the live workshop schedule'}
           </p>
         </div>
+        {!isManager && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            aria-expanded={showBookingCard}
+            onClick={() => setShowBookingCard((open) => !open)}
+          >
+            {showBookingCard ? 'Close' : 'Add Reservation'}
+          </button>
+        )}
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
       {message && <div className="alert alert-success">{message}</div>}
 
-      <div className="card">
-        <h3 className="card-title">Make Reservation</h3>
+      {!isManager && showBookingCard && <div className="card">
+        <div className="reservation-booking-card-heading">
+          <h3 className="card-title">Make Reservation</h3>
+        </div>
         <form onSubmit={handleBook}>
           <div className={`form-grid${isManager ? '' : ' reservation-booking-grid'}`}>
             <div className="reservation-selection-fields">
@@ -412,10 +513,89 @@ export const ReservationsPage: React.FC = () => {
             {submitting ? 'Submitting...' : 'Submit Reservation'}
           </button>
         </form>
-      </div>
+      </div>}
 
       <div className="card">
-        <h3 className="card-title">Appointments</h3>
+        <div className="reservation-appointments-heading">
+          <h3 className="card-title">Appointments</h3>
+          {!isManager && (
+            <div className="reservation-list-controls">
+              <label className="reservation-search">
+                <Search size={16} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={appointmentSearch}
+                  onChange={(event) => setAppointmentSearch(event.target.value)}
+                  placeholder="Search appointments"
+                  aria-label="Search appointments"
+                />
+              </label>
+              <div className="reservation-filter-control">
+                <button
+                  type="button"
+                  className="btn btn-secondary reservation-filter-button"
+                  aria-expanded={isAppointmentFilterOpen}
+                  onClick={() => setIsAppointmentFilterOpen((open) => !open)}
+                >
+                  <Filter size={15} />
+                  Filter
+                  <ChevronDown size={15} />
+                </button>
+                {isAppointmentFilterOpen && (
+                  <div
+                    className="reservation-filter-menu"
+                    role="group"
+                    aria-label="Filter appointments by status"
+                  >
+                    {([
+                      ['ALL', 'All appointments'],
+                      ['PENDING', 'Pending'],
+                      ['CONFIRMED', 'Confirmed'],
+                      ['CANCELLED', 'Cancelled'],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        type="button"
+                        key={value}
+                        className={appointmentStatusFilter === value ? 'active' : ''}
+                        aria-pressed={appointmentStatusFilter === value}
+                        onClick={() => {
+                          setAppointmentStatusFilter(value);
+                          setIsAppointmentFilterOpen(false);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        {isManager && (
+          <div className="service-record-search-bar">
+            <label className="reservation-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                value={appointmentSearch}
+                onChange={(event) => setAppointmentSearch(event.target.value)}
+                placeholder="Search reservations"
+                aria-label="Search reservations"
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-secondary vehicle-refresh-button"
+              onClick={() => void loadAll()}
+              disabled={loading}
+              aria-label="Refresh reservations"
+              title="Refresh reservations"
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {loading ? (
           <p>Loading appointments...</p>
         ) : (
@@ -423,7 +603,7 @@ export const ReservationsPage: React.FC = () => {
             <table>
               <thead>
                 <tr>
-                  <th>ID</th>
+                  {isManager && <th>Reservation ID</th>}
                   <th>Vehicle</th>
                   <th>Service</th>
                   <th>Schedule</th>
@@ -435,12 +615,16 @@ export const ReservationsPage: React.FC = () => {
               <tbody>
                 {appointments.length === 0 ? (
                   <tr>
-                    <td colSpan={isManager ? 7 : 6}>No reservations found.</td>
+                    <td colSpan={isManager ? 7 : 5}>No reservations found.</td>
+                  </tr>
+                ) : visibleAppointments.length === 0 ? (
+                  <tr>
+                    <td colSpan={isManager ? 7 : 5}>No appointments match your search or filter.</td>
                   </tr>
                 ) : (
-                  appointments.map((a) => (
+                  visibleAppointments.map((a) => (
                     <tr key={a.appointmentId}>
-                      <td>#{a.appointmentId}</td>
+                      {isManager && <td>#{a.appointmentId}</td>}
                       <td>
                         <strong>{a.vehicle?.plateNumber}</strong>
                         <div style={{ fontSize: 12, color: '#64748b' }}>
@@ -457,14 +641,16 @@ export const ReservationsPage: React.FC = () => {
                       <td>
                         {isManager &&
                         a.status !== 'COMPLETED' &&
-                        a.status !== 'CANCELLED' ? (
+                        a.status !== 'CANCELLED' &&
+                        (a.status !== 'CONFIRMED' || !a.technicianId) ? (
                           <select
                             value={a.technicianId ?? ''}
-                            onChange={(e) =>
-                              handleAssignTechnician(a.appointmentId, e.target.value)
-                            }
+                            onChange={(e) => {
+                              setNoTechnicianNoticeId(null);
+                              handleAssignTechnician(a.appointmentId, e.target.value);
+                            }}
                           >
-                            <option value="">Unassigned</option>
+                            <option value="">Select technician</option>
                             {technicians.map((t) => (
                               <option key={t.technicianId} value={t.technicianId}>
                                 {t.user?.fullName}
@@ -499,29 +685,36 @@ export const ReservationsPage: React.FC = () => {
                           ))}
                       </td>
                       {isManager && <td>
-                        <div className="actions-row">
-                          {a.status === 'PENDING' && a.serviceProgress === null && (
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              onClick={() =>
-                                handleStatusChange(a.appointmentId, 'CONFIRMED')
-                              }
-                            >
-                              Confirm
-                            </button>
+                        <div className="reservation-manager-actions">
+                          {noTechnicianNoticeId === a.appointmentId && (
+                            <span className="reservation-no-technician" role="alert">
+                              No technician selected
+                            </span>
                           )}
-                          {(a.status === 'PENDING' || a.status === 'CONFIRMED') && a.serviceProgress === null && (
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() =>
-                                handleStatusChange(a.appointmentId, 'CANCELLED')
-                              }
-                            >
-                              Cancel
-                            </button>
-                          )}
+                          <div className="actions-row">
+                            {a.status === 'PENDING' && a.serviceProgress === null && (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() =>
+                                  handleStatusChange(a.appointmentId, 'CONFIRMED')
+                                }
+                              >
+                                Confirm
+                              </button>
+                            )}
+                            {(a.status === 'PENDING' || a.status === 'CONFIRMED') && a.serviceProgress === null && (
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() =>
+                                  handleStatusChange(a.appointmentId, 'CANCELLED')
+                                }
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </td>}
                     </tr>

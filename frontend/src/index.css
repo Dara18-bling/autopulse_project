@@ -115,6 +115,189 @@ a:hover {
   color: #ffffff;
 }
 
+.nav-notification-badge {
+  display: inline-flex;
+  min-width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.vehicle-id-column {
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.vehicle-centered-column {
+  text-align: center;
+  vertical-align: middle;
+}
+
+.vehicle-management-table {
+  width: 100%;
+  min-width: 1100px;
+  table-layout: fixed;
+}
+
+.vehicle-management-table th {
+  text-align: center;
+  vertical-align: middle;
+}
+
+.vehicle-management-table td {
+  padding: 10px 9px;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.vehicle-management-table th:nth-child(1) { width: 8%; }
+.vehicle-management-table th:nth-child(2) { width: 13%; }
+.vehicle-management-table th:nth-child(3) { width: 22%; }
+.vehicle-management-table th:nth-child(4) { width: 8%; }
+.vehicle-management-table th:nth-child(5) { width: 12%; }
+.vehicle-management-table th:nth-child(6) { width: 15%; }
+.vehicle-management-table th:nth-child(7) { width: 22%; }
+.vehicle-management-table .vehicle-actions-column .actions-row { justify-content: center; }
+
+.reservation-manager-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+
+.reservation-booking-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reservation-booking-card-heading .card-title {
+  margin-bottom: 16px;
+}
+
+.reservation-appointments-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.reservation-appointments-heading .card-title {
+  margin: 0;
+}
+
+.reservation-list-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.reservation-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  color: #64748b;
+}
+
+.reservation-search svg {
+  position: absolute;
+  left: 11px;
+  pointer-events: none;
+}
+
+.reservation-search input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 11px 8px 34px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #fff;
+  color: #0f172a;
+}
+
+.reservation-filter-control {
+  position: relative;
+}
+
+.reservation-filter-button {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 7px;
+}
+
+.reservation-filter-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 180px;
+  padding: 5px;
+  border: 1px solid #dbe3ed;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgb(15 23 42 / 14%);
+}
+
+.reservation-filter-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  text-align: left;
+  cursor: pointer;
+}
+
+.reservation-filter-menu button:hover,
+.reservation-filter-menu button.active {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.reservation-no-technician {
+  position: relative;
+  padding: 6px 9px;
+  border: 1px solid #f2c46d;
+  border-radius: 8px;
+  background: #fff8e8;
+  color: #7a4b00;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 3px 9px rgb(90 62 15 / 10%);
+}
+
+.reservation-no-technician::after {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border-right: 1px solid #f2c46d;
+  border-bottom: 1px solid #f2c46d;
+  background: #fff8e8;
+  content: '';
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
 .sidebar-footer {
   flex: 0 0 auto;
   margin-left: auto;
@@ -216,8 +399,9 @@ a:hover {
 }
 
 .manager-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.manager-stat-card { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 20px; }
-.manager-stat-card .stat-value { margin-top: 5px; }
+.manager-stat-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; padding: 20px; }
+.manager-stat-content { display: flex; align-items: center; gap: 12px; }
+.manager-stat-card .stat-value { margin-top: 0; }
 .manager-stat-icon, .manager-row-icon, .manager-rank { display: grid; flex: 0 0 auto; place-items: center; border-radius: 10px; }
 .manager-stat-icon { width: 46px; height: 46px; }
 .manager-stat-icon.blue, .manager-row-icon { color: #3566d6; background: #edf3ff; }
@@ -257,9 +441,12 @@ a:hover {
 .vehicle-search-bar { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(180px, 240px); gap: 10px; margin: 0 0 14px; }
 .vehicle-search-bar input, .vehicle-search-bar select { min-height: 40px; padding: 8px 12px; border: 1px solid #b8c4d3; border-radius: 7px; background: #fff; }
 .vehicle-refresh-button { display: inline-flex; align-items: center; justify-content: center; justify-self: start; width: 40px; min-height: 40px; padding: 0; white-space: nowrap; }
+.service-record-search-bar { display: grid; grid-template-columns: minmax(0, 1fr) 40px; align-items: center; gap: 8px; margin: 0 0 14px; }
+.service-record-search-bar .reservation-search input { min-height: 40px; padding: 8px 12px 8px 36px; border-color: #b8c4d3; border-radius: 7px; }
+.service-record-search-bar .vehicle-refresh-button { justify-self: stretch; }
 
 @media (max-width: 900px) { .manager-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 640px) { .manager-list-grid { grid-template-columns: 1fr; } .manager-stat-card { padding: 14px; gap: 10px; } .manager-stat-icon { width: 40px; height: 40px; } .sales-heading { flex-direction: column; } .vehicle-search-bar { grid-template-columns: minmax(0, 1fr) 40px; } .vehicle-search-bar input { min-width: 0; } }
+@media (max-width: 640px) { .manager-list-grid { grid-template-columns: 1fr; } .manager-stat-card { padding: 14px; gap: 10px; } .manager-stat-icon { width: 40px; height: 40px; } .sales-heading { flex-direction: column; } .vehicle-search-bar { grid-template-columns: minmax(0, 1fr) 40px; } .vehicle-search-bar input { min-width: 0; } .service-record-search-bar { grid-template-columns: minmax(0, 1fr) 40px; } }
 
 .form-grid {
   display: grid;
@@ -785,13 +972,14 @@ td {
 .service-description-field textarea { min-height: 86px; resize: vertical; }
 .service-image-picker { min-width: 0; margin: 18px 0; padding: 14px; border: 1px solid #d5deea; border-radius: 10px; }
 .service-image-picker legend { padding: 0 7px; color: #25334a; font-size: 14px; font-weight: 600; }
-.service-image-preview { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; color: #526177; font-size: 13px; }
-.service-image-preview img { width: min(240px, 45%); aspect-ratio: 2 / 1; border-radius: 9px; object-fit: cover; background: #edf3fa; }
+.service-image-preview { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; padding: 10px; border: 1px solid #e3e9f1; border-radius: 12px; color: #526177; font-size: 13px; background: linear-gradient(135deg, #f8fafc, #eef3f8); }
+.service-image-preview img { width: min(240px, 45%); aspect-ratio: 2 / 1; border: 1px solid rgb(255 255 255 / 85%); border-radius: 10px; object-fit: cover; background: #edf3fa; filter: saturate(1.06) contrast(1.03); box-shadow: 0 6px 15px rgb(25 43 68 / 16%); }
 .service-image-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; max-height: 320px; overflow-y: auto; padding: 2px; }
-.service-image-option { min-width: 0; padding: 5px; border: 2px solid #dce3ed; border-radius: 9px; color: #34445a; background: #fff; text-align: left; cursor: pointer; }
-.service-image-option:hover { border-color: #7da7e8; }
-.service-image-option.selected { border-color: #2864c5; box-shadow: 0 0 0 2px #2864c522; }
-.service-image-option img { display: block; width: 100%; aspect-ratio: 2 / 1; border-radius: 5px; object-fit: cover; }
+.service-image-option { min-width: 0; padding: 5px; border: 2px solid #dce3ed; border-radius: 10px; color: #34445a; background: linear-gradient(145deg, #fff, #f8fafc); text-align: left; cursor: pointer; transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease; }
+.service-image-option:hover { transform: translateY(-2px); border-color: #7da7e8; box-shadow: 0 5px 12px rgb(25 43 68 / 10%); }
+.service-image-option.selected { border-color: #2864c5; background: #fff; box-shadow: 0 0 0 2px #2864c522, 0 5px 13px rgb(25 43 68 / 12%); }
+.service-image-option img { display: block; width: 100%; aspect-ratio: 2 / 1; border: 1px solid rgb(226 232 240 / 80%); border-radius: 7px; object-fit: cover; filter: saturate(1.06) contrast(1.03); box-shadow: 0 3px 8px rgb(25 43 68 / 12%); }
+.service-image-option:focus-visible { outline: 3px solid #93b4ef; outline-offset: 2px; }
 .service-image-option span { display: block; padding: 5px 2px 2px; font-size: 11px; line-height: 1.3; }
 .service-upload-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
 .service-upload-row input[type="file"] { display: none; }
@@ -813,7 +1001,8 @@ td {
 .service-management-table th:nth-child(7) { width: 16%; }
 .service-management-table td { padding: 10px 9px; overflow-wrap: anywhere; vertical-align: middle; }
 .service-table-name { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.service-table-name img { flex: 0 0 auto; width: 62px; aspect-ratio: 2 / 1; border-radius: 6px; object-fit: cover; background: #edf3fa; }
+.service-table-name img { flex: 0 0 auto; width: 56px; height: 56px; border: 1px solid #e2e8f0; border-radius: 12px; object-fit: cover; background: linear-gradient(145deg, #fff, #eef3fa); box-shadow: 0 3px 9px rgb(26 48 82 / 10%); transition: transform 160ms ease, box-shadow 160ms ease; }
+.service-table-name img:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgb(26 48 82 / 16%); }
 .service-description-cell { color: #5e6d81; font-size: 12px; }
 .service-number-cell, .service-status-cell { text-align: center; white-space: nowrap; }
 .service-action-buttons { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }

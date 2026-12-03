@@ -161,7 +161,7 @@ export const appointmentsApi = {
         { params },
       )
       .then((r) => r.data),
-  list: (params?: { status?: AppointmentStatus; limit?: number }) =>
+  list: (params?: { status?: AppointmentStatus; page?: number; limit?: number }) =>
     apiClient
       .get<PaginatedResponse<Appointment>>('/appointments', { params })
       .then((r) => r.data),

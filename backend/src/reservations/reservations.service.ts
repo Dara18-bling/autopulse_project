@@ -534,9 +534,7 @@ export class ReservationsService {
         technicianId,
         scheduledStart: start,
         scheduledEnd: end,
-        status: currentUser.role === UserRole.WORKSHOP_MANAGER && technicianId
-          ? AppointmentStatus.CONFIRMED
-          : AppointmentStatus.PENDING,
+        status: AppointmentStatus.PENDING,
         customerNotes: dto.customerNotes?.trim() || null,
       });
 
@@ -684,6 +682,17 @@ export class ReservationsService {
 
       const isManager = currentUser.role === UserRole.WORKSHOP_MANAGER;
 
+      if (
+        isManager &&
+        appt.status === AppointmentStatus.CONFIRMED &&
+        appt.technicianId !== null &&
+        dto.technicianId !== undefined
+      ) {
+        throw new ConflictException(
+          'A confirmed reservation with an assigned technician cannot be reassigned or unassigned.',
+        );
+      }
+
       if (dto.status === AppointmentStatus.COMPLETED) {
         throw new BadRequestException(
           'Completion must be recorded through the service workflow.',
@@ -802,12 +811,6 @@ export class ReservationsService {
           appt.technicianId = null;
         } else {
           appt.technicianId = dto.technicianId;
-          if (
-            appt.status === AppointmentStatus.PENDING &&
-            dto.status === undefined
-          ) {
-            appt.status = AppointmentStatus.CONFIRMED;
-          }
         }
       }
 

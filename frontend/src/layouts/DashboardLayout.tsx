@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -18,6 +18,11 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { LandingLogo } from '../components/landing/LandingLogo';
 import { UserRole } from '../types';
+import { appointmentsApi, inventoryApi } from '../api/autopulse';
+import {
+  MANAGER_NOTIFICATION_ACTION,
+  ManagerNotificationKind,
+} from '../utils/managerNotifications';
 
 interface NavItem {
   to: string;
@@ -93,6 +98,109 @@ export const DashboardLayout: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [notificationCounts, setNotificationCounts] = useState({
+    reservations: 0,
+    inventory: 0,
+  });
+
+  const getAcknowledgedIds = useCallback((kind: ManagerNotificationKind) => {
+    if (!user) return new Set<number>();
+    try {
+      const saved = window.localStorage.getItem(
+        `autopulse:manager-notifications:${user.userId}:${kind}`,
+      );
+      const parsed: unknown = saved ? JSON.parse(saved) : [];
+      return new Set(
+        Array.isArray(parsed)
+          ? parsed.filter((id): id is number => Number.isInteger(id))
+          : [],
+      );
+    } catch {
+      return new Set<number>();
+    }
+  }, [user]);
+
+  const refreshNotifications = useCallback(async () => {
+    if (user?.role !== 'WORKSHOP_MANAGER') return;
+
+    try {
+      const [firstPage, lowStockItems] = await Promise.all([
+        appointmentsApi.list({ status: 'PENDING', page: 1, limit: 100 }),
+        inventoryApi.listLowStock(),
+      ]);
+
+      const pendingAppointments = [...firstPage.data];
+      const totalPages = firstPage.meta.totalPages;
+      for (let page = 2; page <= totalPages; page += 1) {
+        const result = await appointmentsApi.list({
+          status: 'PENDING',
+          page,
+          limit: 100,
+        });
+        pendingAppointments.push(...result.data);
+      }
+
+      const reservationAcknowledgements = getAcknowledgedIds('reservation');
+      const pendingIds = new Set(pendingAppointments.map((item) => item.appointmentId));
+      const activeReservationAcknowledgements = new Set(
+        [...reservationAcknowledgements].filter((id) => pendingIds.has(id)),
+      );
+      const lowStockAcknowledgements = getAcknowledgedIds('inventory');
+      const lowStockIds = new Set(lowStockItems.map((item) => item.itemId));
+      const activeInventoryAcknowledgements = new Set(
+        [...lowStockAcknowledgements].filter((id) => lowStockIds.has(id)),
+      );
+
+      window.localStorage.setItem(
+        `autopulse:manager-notifications:${user.userId}:reservation`,
+        JSON.stringify([...activeReservationAcknowledgements]),
+      );
+      window.localStorage.setItem(
+        `autopulse:manager-notifications:${user.userId}:inventory`,
+        JSON.stringify([...activeInventoryAcknowledgements]),
+      );
+
+      setNotificationCounts({
+        reservations: pendingAppointments.filter(
+          (item) => !activeReservationAcknowledgements.has(item.appointmentId),
+        ).length,
+        inventory: lowStockItems.filter(
+          (item) => !activeInventoryAcknowledgements.has(item.itemId),
+        ).length,
+      });
+    } catch {
+      // Keep the last known counts if a refresh fails.
+    }
+  }, [getAcknowledgedIds, user]);
+
+  useEffect(() => {
+    if (user?.role !== 'WORKSHOP_MANAGER') return;
+
+    void refreshNotifications();
+    const intervalId = window.setInterval(() => void refreshNotifications(), 60_000);
+    const onFocus = () => void refreshNotifications();
+    const onAction = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        kind: ManagerNotificationKind;
+        id: number;
+      }>).detail;
+      if (!detail || !Number.isInteger(detail.id)) return;
+
+      const key = `autopulse:manager-notifications:${user.userId}:${detail.kind}`;
+      const ids = getAcknowledgedIds(detail.kind);
+      ids.add(detail.id);
+      window.localStorage.setItem(key, JSON.stringify([...ids]));
+      void refreshNotifications();
+    };
+
+    window.addEventListener('focus', onFocus);
+    window.addEventListener(MANAGER_NOTIFICATION_ACTION, onAction);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener(MANAGER_NOTIFICATION_ACTION, onAction);
+    };
+  }, [getAcknowledgedIds, refreshNotifications, user]);
 
   if (!user) return null;
 
@@ -148,6 +256,24 @@ export const DashboardLayout: React.FC = () => {
             >
               {item.icon}
               <span>{item.label}</span>
+              {user.role === 'WORKSHOP_MANAGER' &&
+                ((item.to === '/reservations' && notificationCounts.reservations > 0) ||
+                  (item.to === '/inventory' && notificationCounts.inventory > 0)) && (
+                  <span
+                    className="nav-notification-badge"
+                    aria-label={`${item.to === '/reservations' ? notificationCounts.reservations : notificationCounts.inventory} ${item.to === '/reservations' ? 'new reservations' : 'low-stock products'}`}
+                  >
+                    {Math.min(
+                      item.to === '/reservations'
+                        ? notificationCounts.reservations
+                        : notificationCounts.inventory,
+                      99,
+                    )}
+                    {(item.to === '/reservations'
+                      ? notificationCounts.reservations
+                      : notificationCounts.inventory) > 99 && '+'}
+                  </span>
+                )}
             </NavLink>
           ))}
           <button

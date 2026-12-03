@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { History, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { maintenanceApi, vehiclesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
@@ -304,26 +304,29 @@ export const VehiclesPage: React.FC = () => {
 
       <div className="card">
         <h3 className="card-title">Registered Vehicles</h3>
-        {isManager && <div className="vehicle-search-bar">
-          <input
-            type="search"
-            aria-label="Search registered vehicles"
-            placeholder="Search vehicles by related words or letters..."
-            value={vehicleSearch}
-            onChange={(event) => setVehicleSearch(event.target.value)}
-          />
+        {isManager && <div className="service-record-search-bar">
+          <label className="reservation-search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search registered vehicles"
+              placeholder="Search vehicles"
+              value={vehicleSearch}
+              onChange={(event) => setVehicleSearch(event.target.value)}
+            />
+          </label>
           <button type="button" className="btn btn-secondary vehicle-refresh-button" onClick={() => loadData(vehicleSearch)} disabled={loading} aria-label="Refresh vehicles" title="Refresh vehicles">
-            <RefreshCw size={16} />
+            <RefreshCw size={16} aria-hidden="true" />
           </button>
         </div>}
         {loading ? (
           <p>Loading vehicles...</p>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className={isManager ? 'vehicle-management-table' : undefined}>
               <thead>
                 <tr>
-                  {isManager && <th>Vehicle ID</th>}
+                  {isManager && <th className="vehicle-id-column">Vehicle ID</th>}
                   <th>Plate</th>
                   <th>Vehicle</th>
                   <th>Year</th>
@@ -340,8 +343,8 @@ export const VehiclesPage: React.FC = () => {
                 ) : (
                   vehicles.map((v) => (
                     <tr key={v.vehicleId}>
-                      {isManager && <td>#{v.vehicleId}</td>}
-                      <td><strong>{v.plateNumber}</strong></td>
+                      {isManager && <td className="vehicle-id-column">#{v.vehicleId}</td>}
+                      <td className={isManager ? 'vehicle-centered-column' : undefined}><strong>{v.plateNumber}</strong></td>
                       <td>
                         {v.make} {v.model}
                         {v.chassisNumber && (
@@ -350,10 +353,10 @@ export const VehiclesPage: React.FC = () => {
                           </div>
                         )}
                       </td>
-                      <td>{v.year}</td>
-                      <td>{v.currentMileage.toLocaleString()} km</td>
-                      {isManager && <td>{v.owner?.fullName || `#${v.ownerUserId}`}</td>}
-                      <td>
+                      <td className={isManager ? 'vehicle-centered-column' : undefined}>{v.year}</td>
+                      <td className={isManager ? 'vehicle-centered-column' : undefined}>{v.currentMileage.toLocaleString()} km</td>
+                      {isManager && <td className="vehicle-centered-column">{v.owner?.fullName || `#${v.ownerUserId}`}</td>}
+                      <td className={isManager ? 'vehicle-actions-column' : undefined}>
                         <div className="actions-row">
                           <button
                             type="button"
@@ -364,17 +367,21 @@ export const VehiclesPage: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm"
+                            className={`btn btn-secondary btn-sm${isManager ? ' service-icon-button' : ''}`}
                             onClick={() => openHistory(v.vehicleId)}
+                            aria-label={isManager ? `View maintenance history for ${v.plateNumber}` : undefined}
+                            title={isManager ? 'Maintenance history' : undefined}
                           >
-                            History
+                            {isManager ? <History size={15} /> : 'History'}
                           </button>
                           <button
                             type="button"
-                            className="btn btn-danger btn-sm"
+                            className={`btn btn-danger btn-sm${isManager ? ' service-icon-button' : ''}`}
                             onClick={() => handleDelete(v)}
+                            aria-label={isManager ? `Delete vehicle ${v.plateNumber}` : undefined}
+                            title={isManager ? 'Delete vehicle' : undefined}
                           >
-                            Delete
+                            {isManager ? <Trash2 size={15} /> : 'Delete'}
                           </button>
                         </div>
                       </td>

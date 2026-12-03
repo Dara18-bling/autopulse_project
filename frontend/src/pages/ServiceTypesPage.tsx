@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Pencil, Power, Trash2, UploadCloud, X } from 'lucide-react';
+import { Pencil, Plus, Power, RefreshCw, Search, Trash2, UploadCloud, X } from 'lucide-react';
 import { serviceTypesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
@@ -28,8 +28,10 @@ export const ServiceTypesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [isCreating, setIsCreating] = useState(false);
   const [editing, setEditing] = useState<ServiceType | null>(null);
   const [createKey, setCreateKey] = useState(0);
+  const [serviceSearch, setServiceSearch] = useState('');
 
   const loadData = async () => {
     setLoading(true);
@@ -48,9 +50,16 @@ export const ServiceTypesPage: React.FC = () => {
 
   useEffect(() => { void loadData(); }, [isManager]);
 
+  const searchText = serviceSearch.trim().toLowerCase();
+  const visibleServices = services.filter((service) =>
+    [service.serviceName, service.description, service.estimatedDuration, service.basePrice, service.isActive ? 'active' : 'inactive']
+      .some((value) => String(value ?? '').toLowerCase().includes(searchText)),
+  );
+
   const createService = async (payload: ServicePayload, file?: File) => {
     await serviceTypesApi.create(payload, file);
     setMessage('Service type created.');
+    setIsCreating(false);
     setCreateKey((key) => key + 1);
     await loadData();
   };
@@ -86,17 +95,19 @@ export const ServiceTypesPage: React.FC = () => {
     <div className="page-header"><div>
       <h2>{isManager ? 'Service Type Management' : 'Available Services'}</h2>
       <p className="page-subtitle">Workshop service catalog, pricing, durations, and recommended maintenance intervals</p>
-    </div></div>
+    </div>{isManager && <button type="button" className="btn btn-primary" onClick={() => setIsCreating(true)}><Plus size={16} /> Add Service Type</button>}</div>
     {error && <div className="alert alert-error">{error}</div>}
     {message && <div className="alert alert-success">{message}</div>}
 
-    {isManager && <section className="card service-editor-card">
-      <h3 className="card-title">Add Service Type</h3>
-      <ServiceEditor key={createKey} onSave={createService} onCancel={() => setCreateKey((key) => key + 1)} />
-    </section>}
-
     <section className="card">
       <h3 className="card-title">{isManager ? 'Service Catalog' : 'Available Services'}</h3>
+      {isManager && <div className="service-record-search-bar">
+        <label className="reservation-search">
+          <Search size={16} aria-hidden="true" />
+          <input type="search" value={serviceSearch} onChange={(event) => setServiceSearch(event.target.value)} placeholder="Search services" aria-label="Search services" />
+        </label>
+        <button type="button" className="btn btn-secondary vehicle-refresh-button" onClick={() => void loadData()} disabled={loading} aria-label="Refresh services" title="Refresh services"><RefreshCw size={16} aria-hidden="true" /></button>
+      </div>}
       {loading ? <p>Loading services...</p> : !isManager ? (
         services.length === 0 ? <p>No services are available right now.</p> :
         <div className="service-catalog-grid">{services.map((service) => <article className="customer-service-card" key={service.serviceTypeId}>
@@ -108,9 +119,9 @@ export const ServiceTypesPage: React.FC = () => {
             <button type="button" className="btn btn-primary" onClick={() => navigate('/reservations', { state: { serviceTypeId: service.serviceTypeId } })}>Reserve this service</button>
           </div>
         </article>)}</div>
-      ) : <div className="table-wrap service-table-wrap"><table className="service-management-table">
+      ) : visibleServices.length === 0 ? <p>{services.length === 0 ? 'No service types found.' : 'No services match your search.'}</p> : <div className="table-wrap service-table-wrap"><table className="service-management-table">
         <thead><tr><th>Service</th><th>Description</th><th>Estimated Duration</th><th>Base Price</th><th>Recommended Interval</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>{services.map((service) => <tr key={service.serviceTypeId}>
+        <tbody>{visibleServices.map((service) => <tr key={service.serviceTypeId}>
           <td><div className="service-table-name"><img src={resolveServiceImage(service.imagePath, service.serviceName)} alt="" loading="lazy" onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = SERVICE_IMAGE_FALLBACK; }} /><strong>{service.serviceName}</strong></div></td>
           <td className="service-description-cell">{service.description || '—'}</td>
           <td className="service-number-cell">{service.estimatedDuration} min</td>
@@ -125,6 +136,13 @@ export const ServiceTypesPage: React.FC = () => {
         </tr>)}{services.length === 0 && <tr><td colSpan={7}>No service types found.</td></tr>}</tbody>
       </table></div>}
     </section>
+
+    {isCreating && <div className="modal-backdrop service-editor-backdrop" onClick={() => setIsCreating(false)}>
+      <section className="modal-panel service-edit-modal" role="dialog" aria-modal="true" aria-labelledby="create-service-title" onClick={(event) => event.stopPropagation()}>
+        <div className="service-editor-heading"><h3 id="create-service-title">Add Service Type</h3><button type="button" className="btn btn-secondary btn-sm" aria-label="Close add service" onClick={() => setIsCreating(false)}><X size={16} /></button></div>
+        <ServiceEditor key={createKey} onSave={createService} onCancel={() => setIsCreating(false)} />
+      </section>
+    </div>}
 
     {editing && <div className="modal-backdrop service-editor-backdrop" onClick={() => setEditing(null)}>
       <section className="modal-panel service-edit-modal" role="dialog" aria-modal="true" aria-labelledby="edit-service-title" onClick={(event) => event.stopPropagation()}>

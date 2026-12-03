@@ -9,6 +9,21 @@ import {
 import { Request, Response } from 'express';
 import { QueryFailedError } from 'typeorm';
 
+function redactSqlLiterals(value: string): string {
+  return value
+    .replace(/'(?:\\.|''|[^'])*'/g, "'[REDACTED]'")
+    .replace(/\b\d+(?:\.\d+)?\b/g, '[REDACTED]')
+    .replace(/\b(password|token|authorization|email|phone)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED]');
+}
+
+function safeDatabaseMessage(value: string): string {
+  const unknownColumn = value.match(/Unknown column ['`]([^'`]+)['`] in ['`]([^'`]+)['`]/i);
+  if (unknownColumn) {
+    return `Unknown column '${unknownColumn[1]}' in '${unknownColumn[2]}'`;
+  }
+  return redactSqlLiterals(value).replace(/\n\s*parameters?:.*$/is, '\nparameters: [REDACTED]');
+}
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
@@ -48,9 +63,35 @@ export class AllExceptionsFilter implements ExceptionFilter {
       }
     } else if (exception instanceof QueryFailedError) {
       const driverError = (exception as QueryFailedError & {
-        driverError?: { code?: string; errno?: number };
+        driverError?: {
+          code?: string;
+          errno?: number;
+          sqlMessage?: string;
+          sql?: string;
+          message?: string;
+        };
       }).driverError;
       const code = driverError?.code;
+
+      if (process.env.NODE_ENV === 'development') {
+        const endpoint = `${request.method} ${request.path}`;
+        const mysqlMessage = safeDatabaseMessage(exception.message);
+        const sqlMessage = driverError?.sqlMessage
+          ? safeDatabaseMessage(driverError.sqlMessage)
+          : undefined;
+        const sql = driverError?.sql ?? exception.query;
+        this.logger.error(
+          [
+            `Database error on ${endpoint}`,
+            `error.message: ${mysqlMessage}`,
+            `error.code: ${code ?? 'UNKNOWN'}`,
+            sqlMessage ? `error.sqlMessage: ${sqlMessage}` : undefined,
+            sql ? `error.sql: ${redactSqlLiterals(sql)}` : undefined,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        );
+      }
 
       if (code === 'ER_DUP_ENTRY') {
         statusCode = HttpStatus.CONFLICT;
@@ -68,9 +109,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = 'Record cannot be deleted because it is referenced by other records.';
         errors = ['Foreign key constraint prevents deletion.'];
       } else {
-        this.logger.error(
-          `Database error on ${request.method} ${request.url}: ${code ?? 'UNKNOWN'}`,
-        );
+        if (process.env.NODE_ENV !== 'development') {
+          this.logger.error(
+            `Database error on ${request.method} ${request.path}: ${code ?? 'UNKNOWN'}`,
+          );
+        }
         statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
         message = 'Database operation failed.';
         errors = ['Please verify your input or database connectivity.'];

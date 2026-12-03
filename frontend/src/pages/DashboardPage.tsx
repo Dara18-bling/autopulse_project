@@ -57,7 +57,19 @@ function ManagerDashboard({ summary, period, setPeriod }: { summary: DashboardSu
     { label: 'Invoices', value: summary.invoicesCount, Icon: CreditCard, tone: 'green' },
   ];
   return <>
-    <div className="grid-stats manager-stat-grid">{cards.map(({ label, value, Icon, tone }) => <div className="stat-card manager-stat-card" key={label}><span className={`manager-stat-icon ${tone}`}><Icon size={21} /></span><div><div className="stat-label">{label}</div><div className="stat-value">{value ?? 0}</div></div></div>)}</div>
+    <div className="grid-stats manager-stat-grid">
+      {cards.map(({ label, value, Icon, tone }) => (
+        <div className="stat-card manager-stat-card" key={label}>
+          <div className="stat-label">{label}</div>
+          <div className="manager-stat-content">
+            <span className={`manager-stat-icon ${tone}`}>
+              <Icon size={21} />
+            </span>
+            <div className="stat-value">{value ?? 0}</div>
+          </div>
+        </div>
+      ))}
+    </div>
     <div className="manager-list-grid">
       <ListCard title="Latest Reservations" to="/reservations" empty="No upcoming reservations.">
         {(summary.reservations ?? []).map((item) => <div className="manager-list-row" key={item.appointmentId}><span className="manager-row-icon"><CalendarDays size={17} /></span><div className="manager-row-main"><strong>{item.customer?.fullName ?? 'Customer'}</strong><span>{item.serviceNameSnapshot ?? item.serviceType?.serviceName ?? 'Service'} · {item.vehicle?.plateNumber ?? 'Vehicle'}</span></div><time>{new Date(item.scheduledStart).toLocaleDateString()}</time></div>)}
