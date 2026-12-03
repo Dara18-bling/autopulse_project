@@ -8,6 +8,7 @@ import {
   InventoryTransaction,
   InventoryTransactionType,
   Invoice,
+  InvoicePreview,
   MaintenanceReminder,
   PaginatedResponse,
   Payment,
@@ -49,7 +50,7 @@ export const dashboardApi = {
 };
 
 export const usersApi = {
-  list: (params?: { role?: UserRole; search?: string; page?: number; limit?: number }) =>
+  list: (params?: { role?: UserRole; accountStatus?: 'PENDING' | 'ACTIVE' | 'DISABLED'; search?: string; page?: number; limit?: number }) =>
     apiClient
       .get<PaginatedResponse<UserAccount>>('/users', { params })
       .then((r) => r.data),
@@ -203,7 +204,7 @@ export const appointmentsApi = {
 };
 
 export const vehicleServicesApi = {
-  list: (params?: { serviceProgress?: ServiceProgress; limit?: number }) =>
+  list: (params?: { serviceProgress?: ServiceProgress; page?: number; limit?: number }) =>
     apiClient
       .get<PaginatedResponse<Appointment>>('/vehicle-services', { params })
       .then((r) => r.data),
@@ -253,7 +254,7 @@ export const vehicleServicesApi = {
 };
 
 export const inventoryApi = {
-  list: (params?: { lowStock?: boolean; includeInactive?: boolean; limit?: number }) =>
+  list: (params?: { lowStock?: boolean; includeInactive?: boolean; page?: number; limit?: number }) =>
     apiClient
       .get<PaginatedResponse<InventoryItem>>('/inventory-items', { params })
       .then((r) => r.data),
@@ -299,7 +300,7 @@ export const inventoryApi = {
 };
 
 export const maintenanceApi = {
-  list: (params?: { vehicleId?: number; status?: ReminderStatus; limit?: number }) =>
+  list: (params?: { vehicleId?: number; status?: ReminderStatus; page?: number; limit?: number }) =>
     apiClient
       .get<PaginatedResponse<MaintenanceReminder>>('/maintenance-reminders', {
         params,
@@ -347,24 +348,41 @@ export const maintenanceApi = {
 };
 
 export const billingApi = {
-  listInvoices: (params?: { paymentStatus?: PaymentStatus; limit?: number }) =>
+  listInvoices: (params?: {
+    paymentStatus?: PaymentStatus;
+    limit?: number;
+    page?: number;
+    search?: string;
+    vehicle?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    sort?: 'RECENT';
+  }) =>
     apiClient
       .get<PaginatedResponse<Invoice>>('/invoices', { params })
       .then((r) => r.data),
   getInvoice: (id: number) =>
     apiClient.get<Invoice>(`/invoices/${id}`).then((r) => r.data),
-  createInvoice: (payload: { appointmentId: number; laborCost?: number }) =>
+  previewInvoice: (appointmentId: number) =>
+    apiClient.get<InvoicePreview>(`/appointments/${appointmentId}/invoice-preview`).then((r) => r.data),
+  createInvoice: (payload: {
+    appointmentId: number;
+    additionalItems?: Array<{ itemId: number; quantity: number }>;
+  }) =>
     apiClient.post<Invoice>('/invoices', payload).then((r) => r.data),
   updateInvoice: (
     id: number,
-    payload: { laborCost?: number; paymentStatus?: PaymentStatus },
+    payload: {
+      laborCost?: number;
+      paymentStatus?: PaymentStatus;
+      additionalItems?: Array<{ itemId: number; quantity: number }>;
+    },
   ) => apiClient.patch<Invoice>(`/invoices/${id}`, payload).then((r) => r.data),
   recordPayment: (
     invoiceId: number,
     payload: {
       amount: number;
       paymentMethod: PaymentMethod;
-      referenceNumber?: string;
       notes?: string;
     },
   ) =>
@@ -374,7 +392,16 @@ export const billingApi = {
         payload,
       )
       .then((r) => r.data),
-  listPayments: (params?: { limit?: number }) =>
+  listPayments: (params?: {
+    limit?: number;
+    page?: number;
+    search?: string;
+    vehicle?: string;
+    paymentStatus?: PaymentStatus;
+    dateFrom?: string;
+    dateTo?: string;
+    sort?: 'RECENT';
+  }) =>
     apiClient
       .get<PaginatedResponse<Payment>>('/payments', { params })
       .then((r) => r.data),

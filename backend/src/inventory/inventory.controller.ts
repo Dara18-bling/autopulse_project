@@ -48,7 +48,7 @@ export class InventoryController {
     return this.inventoryService.findOne(id);
   }
 
-  @Roles(UserRole.WORKSHOP_MANAGER)
+  @Roles(UserRole.WORKSHOP_MANAGER, UserRole.TECHNICIAN)
   @Post('inventory-items')
   @HttpCode(HttpStatus.CREATED)
   create(
@@ -58,7 +58,7 @@ export class InventoryController {
     return this.inventoryService.create(dto, currentUser);
   }
 
-  @Roles(UserRole.WORKSHOP_MANAGER)
+  @Roles(UserRole.WORKSHOP_MANAGER, UserRole.TECHNICIAN)
   @Patch('inventory-items/:id')
   update(
     @Param('id', ParseIntPipe) id: number,
@@ -68,7 +68,7 @@ export class InventoryController {
     return this.inventoryService.update(id, dto, currentUser);
   }
 
-  @Roles(UserRole.WORKSHOP_MANAGER)
+  @Roles(UserRole.WORKSHOP_MANAGER, UserRole.TECHNICIAN)
   @Post('inventory-items/:id/stock-movement')
   @HttpCode(HttpStatus.OK)
   recordStockMovement(
@@ -79,7 +79,7 @@ export class InventoryController {
     return this.inventoryService.recordStockMovement(id, dto, currentUser);
   }
 
-  @Roles(UserRole.WORKSHOP_MANAGER)
+  @Roles(UserRole.WORKSHOP_MANAGER, UserRole.TECHNICIAN)
   @Delete('inventory-items/:id')
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.inventoryService.remove(id);

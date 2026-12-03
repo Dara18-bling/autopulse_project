@@ -106,7 +106,7 @@ export class UsersService {
       });
     }
 
-    qb.orderBy('user.userId', 'DESC')
+    qb.orderBy('user.userId', 'ASC')
       .skip((page - 1) * limit)
       .take(limit);
 

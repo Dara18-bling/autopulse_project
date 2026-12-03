@@ -15,12 +15,12 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
-import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { UserRole } from '../common/enums/autopulse.enums';
 import { BillingService } from './billing.service';
 import {
   CreateInvoiceDto,
   QueryInvoicesDto,
+  QueryPaymentsDto,
   RecordPaymentDto,
   UpdateInvoiceDto,
 } from './dto/billing.dto';
@@ -48,10 +48,22 @@ export class BillingController {
   }
 
   @Roles(UserRole.WORKSHOP_MANAGER)
+  @Get('appointments/:appointmentId/invoice-preview')
+  previewInvoice(
+    @Param('appointmentId', ParseIntPipe) appointmentId: number,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.billingService.previewInvoice(appointmentId, currentUser);
+  }
+
+  @Roles(UserRole.WORKSHOP_MANAGER)
   @Post('invoices')
   @HttpCode(HttpStatus.CREATED)
-  createInvoice(@Body() dto: CreateInvoiceDto) {
-    return this.billingService.createInvoice(dto);
+  createInvoice(
+    @Body() dto: CreateInvoiceDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.billingService.createInvoice(dto, currentUser);
   }
 
   @Roles(UserRole.WORKSHOP_MANAGER)
@@ -73,7 +85,7 @@ export class BillingController {
     return this.billingService.getInvoicePayments(id, currentUser);
   }
 
-  @Roles(UserRole.WORKSHOP_MANAGER)
+  @Roles(UserRole.WORKSHOP_MANAGER, UserRole.CUSTOMER)
   @Post('invoices/:id/payments')
   @HttpCode(HttpStatus.CREATED)
   recordPayment(
@@ -87,7 +99,7 @@ export class BillingController {
   @Roles(UserRole.WORKSHOP_MANAGER, UserRole.CUSTOMER)
   @Get('payments')
   findAllPayments(
-    @Query() query: PaginationQueryDto,
+    @Query() query: QueryPaymentsDto,
     @CurrentUser() currentUser: AuthenticatedUser,
   ) {
     return this.billingService.findAllPayments(query, currentUser);

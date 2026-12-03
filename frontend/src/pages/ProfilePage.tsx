@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { authApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
+import { confirmAction } from '../utils/confirmAction';
 import { useAuth } from '../context/AuthContext';
 
 export const ProfilePage: React.FC = () => {
@@ -18,6 +19,7 @@ export const ProfilePage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!confirmAction('save these profile changes')) return;
     setSaving(true);
     setError('');
     setMessage('');

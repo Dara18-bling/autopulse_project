@@ -79,7 +79,7 @@ export class VehicleMaintenanceController {
     return this.maintenanceService.update(id, dto, currentUser);
   }
 
-  @Roles(UserRole.WORKSHOP_MANAGER)
+  @Roles(UserRole.WORKSHOP_MANAGER, UserRole.TECHNICIAN)
   @Delete('maintenance-reminders/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@Param('id', ParseIntPipe) id: number) {

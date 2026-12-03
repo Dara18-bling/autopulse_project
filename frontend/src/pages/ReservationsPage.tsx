@@ -9,6 +9,9 @@ import {
 } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
+import { PageNotificationAlert } from '../components/PageNotificationAlert';
+import { TablePagination, TABLE_PAGE_SIZE } from '../components/TablePagination';
+import { confirmAction } from '../utils/confirmAction';
 import { BusySchedule, formatCalendarDate, ScheduleCalendar } from '../components/ScheduleCalendar';
 import { useAuth } from '../context/AuthContext';
 import { acknowledgeManagerNotification } from '../utils/managerNotifications';
@@ -35,6 +38,7 @@ export const ReservationsPage: React.FC = () => {
   const [message, setMessage] = useState('');
   const [showBookingCard, setShowBookingCard] = useState(false);
   const [appointmentSearch, setAppointmentSearch] = useState('');
+  const [appointmentsPage, setAppointmentsPage] = useState(1);
   const [appointmentStatusFilter, setAppointmentStatusFilter] = useState<
     'ALL' | 'PENDING' | 'CONFIRMED' | 'CANCELLED'
   >('ALL');
@@ -68,7 +72,7 @@ export const ReservationsPage: React.FC = () => {
     setLoading(true);
     try {
       const [apptRes, vehRes, svcRes, techRes] = await Promise.all([
-        appointmentsApi.list({ limit: 50 }),
+        appointmentsApi.list({ limit: 100 }),
         vehiclesApi.list({ limit: 100 }),
         serviceTypesApi.list({ limit: 100 }),
         techniciansApi.list({ limit: 100 }),
@@ -194,6 +198,16 @@ export const ReservationsPage: React.FC = () => {
       String(value ?? '').toLowerCase().includes(searchText),
     );
   });
+  const pageAppointments = visibleAppointments.slice(
+    (appointmentsPage - 1) * TABLE_PAGE_SIZE,
+    appointmentsPage * TABLE_PAGE_SIZE,
+  );
+
+  useEffect(() => { setAppointmentsPage(1); }, [appointmentSearch, appointmentStatusFilter]);
+  useEffect(() => {
+    const lastPage = Math.max(1, Math.ceil(visibleAppointments.length / TABLE_PAGE_SIZE));
+    if (appointmentsPage > lastPage) setAppointmentsPage(lastPage);
+  }, [appointmentsPage, visibleAppointments.length]);
 
   const handleBook = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -214,6 +228,7 @@ export const ReservationsPage: React.FC = () => {
       setScheduledStart('');
       return;
     }
+    if (!confirmAction('submit this reservation')) return;
     setSubmitting(true);
     try {
       const createdAppointment = await appointmentsApi.create({
@@ -241,6 +256,12 @@ export const ReservationsPage: React.FC = () => {
   };
 
   const handleAssignTechnician = async (apptId: number, techIdStr: string) => {
+    const assignTarget = techIdStr
+      ? technicians.find((technician) => technician.technicianId === Number(techIdStr))?.user?.fullName
+      : undefined;
+    if (!confirmAction(assignTarget
+      ? `assign ${assignTarget} to appointment #${apptId}`
+      : `remove the technician assignment from appointment #${apptId}`)) return;
     setError('');
     setMessage('');
     const selectedTechnicianId = techIdStr ? Number(techIdStr) : null;
@@ -310,6 +331,7 @@ export const ReservationsPage: React.FC = () => {
     ) {
       return;
     }
+    if (status !== 'CANCELLED' && status !== 'CONFIRMED' && !confirmAction(`mark appointment #${apptId} as ${status.toLowerCase()}`)) return;
     setError('');
     setMessage('');
     try {
@@ -345,6 +367,8 @@ export const ReservationsPage: React.FC = () => {
           </button>
         )}
       </div>
+
+      <PageNotificationAlert section="reservations" />
 
       {error && <div className="alert alert-error">{error}</div>}
       {message && <div className="alert alert-success">{message}</div>}
@@ -622,7 +646,7 @@ export const ReservationsPage: React.FC = () => {
                     <td colSpan={isManager ? 7 : 5}>No appointments match your search or filter.</td>
                   </tr>
                 ) : (
-                  visibleAppointments.map((a) => (
+                  pageAppointments.map((a) => (
                     <tr key={a.appointmentId}>
                       {isManager && <td>#{a.appointmentId}</td>}
                       <td>
@@ -724,6 +748,7 @@ export const ReservationsPage: React.FC = () => {
             </table>
           </div>
         )}
+        <TablePagination page={appointmentsPage} totalItems={visibleAppointments.length} onPageChange={setAppointmentsPage} disabled={loading} />
       </div>
     </div>
   );

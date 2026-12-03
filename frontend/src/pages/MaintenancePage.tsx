@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Filter, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, Filter, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { maintenanceApi, serviceTypesApi, vehiclesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
+import { PageNotificationAlert } from '../components/PageNotificationAlert';
+import { confirmAction } from '../utils/confirmAction';
 import { useAuth } from '../context/AuthContext';
 import { MaintenanceReminder, ReminderType, ServiceType, Vehicle } from '../types';
 
@@ -10,12 +12,13 @@ type ReminderSort = 'DATE_ADDED' | 'TYPE' | 'VEHICLE';
 
 export const MaintenancePage: React.FC = () => {
   const { user } = useAuth();
-  const isManager = user?.role === 'WORKSHOP_MANAGER';
+  const isStaff = user?.role === 'TECHNICIAN' || user?.role === 'WORKSHOP_MANAGER';
   const [reminders, setReminders] = useState<MaintenanceReminder[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [services, setServices] = useState<ServiceType[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [completingReminderId, setCompletingReminderId] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -87,6 +90,7 @@ export const MaintenancePage: React.FC = () => {
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!confirmAction(editingReminder ? 'save changes to this maintenance reminder' : 'create this maintenance reminder')) return;
     setError('');
     setMessage('');
     setSaving(true);
@@ -134,6 +138,23 @@ export const MaintenancePage: React.FC = () => {
     }
   };
 
+  const handleMarkComplete = async (reminder: MaintenanceReminder) => {
+    if (!confirmAction(`mark the reminder for ${reminder.vehicle?.plateNumber ?? 'this vehicle'} as complete`)) return;
+    setError('');
+    setMessage('');
+    setCompletingReminderId(reminder.reminderId);
+    try {
+      await maintenanceApi.update(reminder.reminderId, { status: 'COMPLETED' });
+      setMessage('Maintenance reminder marked as complete.');
+      await loadAll();
+      window.dispatchEvent(new Event('autopulse:notification-refresh'));
+    } catch (err) {
+      setError(extractApiError(err));
+    } finally {
+      setCompletingReminderId(null);
+    }
+  };
+
   const visibleReminders = useMemo(() => {
     const query = search.trim().toLowerCase();
     return reminders
@@ -171,15 +192,17 @@ export const MaintenancePage: React.FC = () => {
         </div>
       </div>
 
+      <PageNotificationAlert section="maintenance" />
+
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       {message && <div className="alert alert-success">{message}</div>}
 
       <div className="card">
         <div className="page-header" style={{ marginBottom: 14 }}>
           <h3 className="card-title" style={{ margin: 0 }}>Maintenance Reminders</h3>
-          {isManager && <button type="button" className="btn btn-primary" onClick={openCreateModal}><Plus size={16} /> Add Reminder</button>}
+          {isStaff && <button type="button" className="btn btn-primary" onClick={openCreateModal}><Plus size={16} /> Add Reminder</button>}
         </div>
-        {isManager && <div className="inventory-search-controls">
+        {isStaff && <div className="inventory-search-controls">
           <label className="reservation-search"><Search size={16} aria-hidden="true" /><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search maintenance reminders" aria-label="Search maintenance reminders" /></label>
           <div className="reservation-filter-control">
             <button type="button" className="btn btn-secondary reservation-filter-button" aria-expanded={isFilterOpen} onClick={() => setIsFilterOpen((open) => !open)}><Filter size={15} /> Filter <ChevronDown size={15} /></button>
@@ -188,18 +211,19 @@ export const MaintenancePage: React.FC = () => {
         </div>}
 
         {loading ? <p>Loading reminders...</p> : <>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Vehicle</th><th>Service</th><th>Type</th><th>Due Target</th><th>Status</th>{isManager && <th>Actions</th>}</tr></thead>
+          <div className="table-wrap maintenance-table-wrap">
+            <table className={`maintenance-table${isStaff ? ' has-actions' : ''}`}>
+              <thead><tr><th>Vehicle</th><th>Service</th><th>Type</th><th>Due Target</th><th>Status</th>{isStaff && <th>Actions</th>}</tr></thead>
               <tbody>
-                {pageReminders.length === 0 ? <tr><td colSpan={isManager ? 6 : 5}>{reminders.length === 0 ? 'No maintenance reminders found.' : 'No reminders match your search.'}</td></tr> : pageReminders.map((reminder) => (
+                {pageReminders.length === 0 ? <tr><td colSpan={isStaff ? 6 : 5}>{reminders.length === 0 ? 'No maintenance reminders found.' : 'No reminders match your search.'}</td></tr> : pageReminders.map((reminder) => (
                   <tr key={reminder.reminderId}>
                     <td><strong>{reminder.vehicle?.plateNumber ?? '—'}</strong><div style={{ fontSize: 12, color: '#64748b' }}>Current: {reminder.vehicle?.currentMileage?.toLocaleString() ?? '—'} km</div></td>
                     <td>{reminder.serviceType?.serviceName ?? '—'}{reminder.notes && <div style={{ fontSize: 12, color: '#64748b' }}>{reminder.notes}</div>}</td>
                     <td>{reminder.reminderType.replace(/_/g, ' ')}</td>
                     <td>{reminder.dueMileage !== null ? `${reminder.dueMileage.toLocaleString()} km` : '—'} {reminder.dueDate ? `/ ${reminder.dueDate.slice(0, 10)}` : ''}{reminder.isDue && <div><span className="badge badge-red">DUE NOW</span></div>}</td>
                     <td><StatusBadge status={reminder.status} /></td>
-                    {isManager && <td><div className="service-action-buttons">
+                    {isStaff && <td><div className="service-action-buttons">
+                      {(reminder.status === 'PENDING' || reminder.status === 'SENT') && <button type="button" className="btn btn-primary btn-sm service-icon-button" onClick={() => void handleMarkComplete(reminder)} disabled={completingReminderId === reminder.reminderId} aria-label={`Mark reminder for ${reminder.vehicle?.plateNumber ?? 'vehicle'} complete`} title="Mark as complete"><Check size={15} /></button>}
                       <button type="button" className="btn btn-secondary btn-sm service-icon-button" onClick={() => openEditModal(reminder)} aria-label={`Edit reminder for ${reminder.vehicle?.plateNumber ?? 'vehicle'}`} title="Edit reminder"><Pencil size={15} /></button>
                       <button type="button" className="btn btn-danger btn-sm service-icon-button" onClick={() => void handleDelete(reminder)} aria-label={`Delete reminder for ${reminder.vehicle?.plateNumber ?? 'vehicle'}`} title="Delete reminder"><Trash2 size={15} /></button>
                     </div></td>}
@@ -216,7 +240,7 @@ export const MaintenancePage: React.FC = () => {
         </>}
       </div>
 
-      {isManager && isModalOpen && <div className="modal-backdrop service-editor-backdrop" onClick={closeModal}>
+      {isStaff && isModalOpen && <div className="modal-backdrop service-editor-backdrop" onClick={closeModal}>
         <section className="modal-panel service-edit-modal" role="dialog" aria-modal="true" aria-labelledby="maintenance-reminder-title" onClick={(event) => event.stopPropagation()}>
           <div className="service-editor-heading"><h3 id="maintenance-reminder-title">{editingReminder ? 'Edit Maintenance Reminder' : 'Create Maintenance Reminder'}</h3><button type="button" className="btn btn-secondary btn-sm" aria-label="Close reminder form" onClick={closeModal} disabled={saving}><X size={16} /></button></div>
           <form onSubmit={(event) => void handleSave(event)}>

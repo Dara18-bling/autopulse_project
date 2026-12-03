@@ -7,7 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryRunner, Repository } from 'typeorm';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
-import { InventoryTransactionType } from '../common/enums/autopulse.enums';
+import { InventoryTransactionType, UserRole } from '../common/enums/autopulse.enums';
 import { protectUserContacts } from '../common/utils/user-privacy';
 import { Appointment } from '../reservations/entities/appointment.entity';
 import { AppointmentItem } from '../vehicle-services/entities/appointment-item.entity';
@@ -409,8 +409,10 @@ export class InventoryService {
       });
     }
 
-    qb.orderBy('tx.transactionDate', 'DESC')
-      .addOrderBy('tx.transactionId', 'DESC')
+    qb.orderBy(
+      'tx.transactionId',
+      currentUser.role === UserRole.WORKSHOP_MANAGER ? 'ASC' : 'DESC',
+    )
       .skip((page - 1) * limit)
       .take(limit);
 

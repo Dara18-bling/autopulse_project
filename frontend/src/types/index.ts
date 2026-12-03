@@ -8,7 +8,7 @@ export type ServiceProgress =
   | 'IN_PROGRESS'
   | 'COMPLETED'
   | 'RELEASED';
-export type InventoryTransactionType = 'INCOMING' | 'RESTOCKED' | 'USAGE' | 'ADJUSTMENT' | 'RETURN';
+export type InventoryTransactionType = 'INCOMING' | 'RESTOCKED' | 'USAGE' | 'ADJUSTMENT' | 'RETURN' | 'SALE';
 export type PaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'VOIDED';
 export type PaymentMethod = 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'EWALLET' | 'OTHER';
 export type ReminderType = 'DATE' | 'MILEAGE' | 'DATE_AND_MILEAGE';
@@ -109,6 +109,7 @@ export interface InventoryTransaction {
   transactionDate: string;
   responsibleUserId: number;
   appointmentId: number | null;
+  invoiceId?: number | null;
   notes: string | null;
   inventoryItem?: InventoryItem;
   responsibleUser?: UserAccount;
@@ -133,6 +134,7 @@ export interface Invoice {
   invoiceDate: string;
   laborCost: number;
   itemsCost: number;
+  additionalItemsCost: number;
   totalAmount: number;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod | null;
@@ -141,6 +143,31 @@ export interface Invoice {
   outstandingBalance?: number;
   appointment?: Appointment;
   payments?: Payment[];
+  additionalItems?: InvoiceAdditionalItem[];
+}
+
+export interface InvoicePreview {
+  appointment: Appointment;
+  invoice: Invoice | null;
+  serviceFee: number;
+  partsSubtotal: number;
+  additionalItems: InvoiceAdditionalItem[];
+  additionalItemsSubtotal: number;
+  totalAmount: number;
+  amountPaid: number;
+  outstandingBalance: number;
+  paymentStatus: PaymentStatus;
+}
+
+export interface InvoiceAdditionalItem {
+  invoiceAdditionalItemId: number;
+  invoiceId: number;
+  itemId: number;
+  skuSnapshot: string;
+  itemNameSnapshot: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
 }
 
 export interface Appointment {

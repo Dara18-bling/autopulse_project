@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { DataSource } from 'typeorm';
 import helmet from 'helmet';
 import * as express from 'express';
 import { AppModule } from './app.module';
@@ -13,6 +14,18 @@ async function bootstrap() {
   try {
     const app = await NestFactory.create(AppModule);
     const configService = app.get(ConfigService);
+    const dataSource = app.get(DataSource);
+    if (process.env.NODE_ENV === 'development') {
+      const options = dataSource.options;
+      const [databaseRow] = await dataSource.query('SELECT DATABASE() AS databaseName');
+      logger.log(
+        `Runtime identity: cwd=${process.cwd()}, pid=${process.pid}, ` +
+          `databaseHost=${'host' in options ? options.host : 'unknown'}, ` +
+          `databasePort=${'port' in options ? options.port : 'unknown'}, ` +
+          `configuredDatabase=${'database' in options ? options.database : 'unknown'}, ` +
+          `selectedDatabase=${databaseRow?.databaseName ?? 'unknown'}`,
+      );
+    }
 
     app.use(helmet());
     app.use('/uploads', express.static(uploadsDirectory(), {

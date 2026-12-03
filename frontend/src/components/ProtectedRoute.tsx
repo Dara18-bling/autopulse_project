@@ -4,7 +4,9 @@ import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types';
 
 export function getRoleHomePath(role: UserRole): string {
-  return role === 'CUSTOMER' ? '/vehicles' : '/dashboard';
+  if (role === 'CUSTOMER') return '/home';
+  if (role === 'TECHNICIAN') return '/vehicle-services';
+  return '/dashboard';
 }
 
 export const ProtectedRoute: React.FC<{

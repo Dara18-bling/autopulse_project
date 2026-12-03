@@ -1,9 +1,13 @@
 import {
   IsEnum,
+  IsArray,
+  IsDateString,
   IsInt,
   IsNumber,
   IsOptional,
+  IsIn,
   IsString,
+  ValidateNested,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -22,6 +26,24 @@ export class CreateInvoiceDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0, { message: 'laborCost cannot be negative.' })
   laborCost?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AdditionalInvoiceItemDto)
+  additionalItems?: AdditionalInvoiceItemDto[];
+}
+
+export class AdditionalInvoiceItemDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  itemId: number;
+
+  @Type(() => Number)
+  @IsInt({ message: 'Purchased item quantity must be a whole number.' })
+  @Min(1, { message: 'Purchased item quantity must be at least one.' })
+  quantity: number;
 }
 
 export class UpdateInvoiceDto {
@@ -30,6 +52,12 @@ export class UpdateInvoiceDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0, { message: 'laborCost cannot be negative.' })
   laborCost?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AdditionalInvoiceItemDto)
+  additionalItems?: AdditionalInvoiceItemDto[];
 
   @IsOptional()
   @IsEnum(PaymentStatus)
@@ -71,4 +99,50 @@ export class QueryInvoicesDto extends PaginationQueryDto {
   @IsInt()
   @Min(1)
   appointmentId?: number;
+
+  @IsOptional()
+  @IsString()
+  search?: string;
+
+  @IsOptional()
+  @IsString()
+  vehicle?: string;
+
+  @IsOptional()
+  @IsDateString()
+  dateFrom?: string;
+
+  @IsOptional()
+  @IsDateString()
+  dateTo?: string;
+
+  @IsOptional()
+  @IsIn(['RECENT'])
+  sort?: 'RECENT';
+}
+
+export class QueryPaymentsDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsEnum(PaymentStatus)
+  paymentStatus?: PaymentStatus;
+
+  @IsOptional()
+  @IsString()
+  search?: string;
+
+  @IsOptional()
+  @IsString()
+  vehicle?: string;
+
+  @IsOptional()
+  @IsDateString()
+  dateFrom?: string;
+
+  @IsOptional()
+  @IsDateString()
+  dateTo?: string;
+
+  @IsOptional()
+  @IsIn(['RECENT'])
+  sort?: 'RECENT';
 }

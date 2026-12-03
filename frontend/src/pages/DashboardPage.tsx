@@ -106,6 +106,6 @@ function SalesChart({ rows, metric }: { rows: NonNullable<DashboardSummary['sale
   return <div className="sales-chart-wrap"><svg className="sales-chart" viewBox="0 0 700 230" role="img" aria-label={`${metric === 'serviceSales' ? 'Services' : 'Products'} sales chart`}>
     {[0, 1, 2, 3].map((line) => <g key={line}><line x1="44" x2="680" y1={25 + line * 50} y2={25 + line * 50} stroke="#e8edf4" /><text x="0" y={29 + line * 50} fill="#718096" fontSize="10">₱{Math.round(max * (3 - line) / 3).toLocaleString()}</text></g>)}
     <polyline points={points.join(' ')} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-    {data.map((row, i) => { const [x, y] = points[i].split(','); return <g key={row.label}><circle cx={x} cy={y} r="4" fill="white" stroke={color} strokeWidth="2.5"/><text x={x} y="215" textAnchor="middle" fill="#718096" fontSize="9">{row.label}</text></g>; })}
+    {data.map((row, i) => { const [x, y] = points[i].split(','); return <g key={row.label}><circle cx={x} cy={y} r="4" fill="white" stroke={color} strokeWidth="2.5"><title>{`${row.label}: ₱${row[metric].toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</title></circle><text x={x} y="215" textAnchor="middle" fill="#718096" fontSize="9">{row.label}</text></g>; })}
   </svg></div>;
 }

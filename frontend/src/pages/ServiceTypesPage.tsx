@@ -4,6 +4,8 @@ import { Pencil, Plus, Power, RefreshCw, Search, Trash2, UploadCloud, X } from '
 import { serviceTypesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
+import { TablePagination, TABLE_PAGE_SIZE } from '../components/TablePagination';
+import { confirmAction } from '../utils/confirmAction';
 import { useAuth } from '../context/AuthContext';
 import { ServiceType } from '../types';
 import { BUILT_IN_SERVICE_IMAGES, resolveServiceImage, SERVICE_IMAGE_FALLBACK, SERVICE_IMAGE_MAX_BYTES } from '../utils/serviceImages';
@@ -32,6 +34,7 @@ export const ServiceTypesPage: React.FC = () => {
   const [editing, setEditing] = useState<ServiceType | null>(null);
   const [createKey, setCreateKey] = useState(0);
   const [serviceSearch, setServiceSearch] = useState('');
+  const [page, setPage] = useState(1);
 
   const loadData = async () => {
     setLoading(true);
@@ -55,8 +58,15 @@ export const ServiceTypesPage: React.FC = () => {
     [service.serviceName, service.description, service.estimatedDuration, service.basePrice, service.isActive ? 'active' : 'inactive']
       .some((value) => String(value ?? '').toLowerCase().includes(searchText)),
   );
+  const pageServices = visibleServices.slice((page - 1) * TABLE_PAGE_SIZE, page * TABLE_PAGE_SIZE);
+  useEffect(() => { setPage(1); }, [serviceSearch]);
+  useEffect(() => {
+    const lastPage = Math.max(1, Math.ceil(visibleServices.length / TABLE_PAGE_SIZE));
+    if (page > lastPage) setPage(lastPage);
+  }, [page, visibleServices.length]);
 
   const createService = async (payload: ServicePayload, file?: File) => {
+    if (!confirmAction(`create the ${payload.serviceName} service type`)) return;
     await serviceTypesApi.create(payload, file);
     setMessage('Service type created.');
     setIsCreating(false);
@@ -66,6 +76,7 @@ export const ServiceTypesPage: React.FC = () => {
 
   const updateService = async (payload: ServicePayload, file?: File) => {
     if (!editing) return;
+    if (!confirmAction(`save changes to ${editing.serviceName}`)) return;
     await serviceTypesApi.update(editing.serviceTypeId, payload, file);
     setMessage(`Updated ${payload.serviceName}.`);
     setEditing(null);
@@ -73,6 +84,7 @@ export const ServiceTypesPage: React.FC = () => {
   };
 
   const toggleActive = async (service: ServiceType) => {
+    if (!confirmAction(`${service.isActive ? 'deactivate' : 'activate'} the ${service.serviceName} service`)) return;
     setError(''); setMessage('');
     try {
       await serviceTypesApi.update(service.serviceTypeId, { isActive: !service.isActive });
@@ -121,7 +133,7 @@ export const ServiceTypesPage: React.FC = () => {
         </article>)}</div>
       ) : visibleServices.length === 0 ? <p>{services.length === 0 ? 'No service types found.' : 'No services match your search.'}</p> : <div className="table-wrap service-table-wrap"><table className="service-management-table">
         <thead><tr><th>Service</th><th>Description</th><th>Estimated Duration</th><th>Base Price</th><th>Recommended Interval</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>{visibleServices.map((service) => <tr key={service.serviceTypeId}>
+        <tbody>{pageServices.map((service) => <tr key={service.serviceTypeId}>
           <td><div className="service-table-name"><img src={resolveServiceImage(service.imagePath, service.serviceName)} alt="" loading="lazy" onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = SERVICE_IMAGE_FALLBACK; }} /><strong>{service.serviceName}</strong></div></td>
           <td className="service-description-cell">{service.description || '—'}</td>
           <td className="service-number-cell">{service.estimatedDuration} min</td>
@@ -135,6 +147,7 @@ export const ServiceTypesPage: React.FC = () => {
           </div></td>
         </tr>)}{services.length === 0 && <tr><td colSpan={7}>No service types found.</td></tr>}</tbody>
       </table></div>}
+      {isManager && <TablePagination page={page} totalItems={visibleServices.length} onPageChange={setPage} disabled={loading} />}
     </section>
 
     {isCreating && <div className="modal-backdrop service-editor-backdrop" onClick={() => setIsCreating(false)}>

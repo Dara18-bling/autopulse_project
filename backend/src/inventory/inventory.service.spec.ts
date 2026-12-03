@@ -120,7 +120,7 @@ describe('InventoryService', () => {
     expect(transactionManager.save).toHaveBeenCalledTimes(2);
   });
 
-  it('creates an incoming transaction for initial stock', async () => {
+  it('creates a restocked transaction for initial stock', async () => {
     transactionManager.findOne.mockResolvedValue(null);
     await service.create(
       {
@@ -135,7 +135,7 @@ describe('InventoryService', () => {
     );
 
     expect(transactionManager.create.mock.calls[1][1]).toMatchObject({
-      transactionType: InventoryTransactionType.INCOMING,
+      transactionType: InventoryTransactionType.RESTOCKED,
       quantity: 20,
       responsibleUserId: 1,
     });

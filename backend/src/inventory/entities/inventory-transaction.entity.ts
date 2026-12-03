@@ -49,6 +49,10 @@ export class InventoryTransaction {
   @Column({ type: 'int', unsigned: true, nullable: true })
   appointmentId: number | null;
 
+  @Column({ type: 'int', unsigned: true, nullable: true })
+  @Index('IDX_inventory_tx_invoice_id')
+  invoiceId?: number | null;
+
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 

@@ -4,6 +4,7 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { DashboardLayout } from './layouts/DashboardLayout';
 import { BillingPage } from './pages/BillingPage';
+import { CustomerHomePage } from './pages/CustomerHomePage';
 import { DashboardPage } from './pages/DashboardPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { LandingPage } from './pages/LandingPage';
@@ -33,10 +34,18 @@ export const App: React.FC = () => {
               </ProtectedRoute>
             }
           >
+            <Route
+              path="/home"
+              element={
+                <ProtectedRoute allowedRoles={['CUSTOMER']}>
+                  <CustomerHomePage />
+                </ProtectedRoute>
+              }
+            />
           <Route
             path="/dashboard"
             element={
-              <ProtectedRoute allowedRoles={['TECHNICIAN', 'WORKSHOP_MANAGER']}>
+              <ProtectedRoute allowedRoles={['WORKSHOP_MANAGER']}>
                 <DashboardPage />
               </ProtectedRoute>
             }
@@ -65,7 +74,14 @@ export const App: React.FC = () => {
                 </ProtectedRoute>
               }
             />
-            <Route path="/vehicle-services" element={<VehicleServicesPage />} />
+            <Route
+              path="/vehicle-services"
+              element={
+                <ProtectedRoute allowedRoles={['CUSTOMER', 'TECHNICIAN', 'WORKSHOP_MANAGER']}>
+                  <VehicleServicesPage />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/inventory"
               element={
@@ -76,7 +92,14 @@ export const App: React.FC = () => {
                 </ProtectedRoute>
               }
             />
-            <Route path="/maintenance" element={<MaintenancePage />} />
+            <Route
+              path="/maintenance"
+              element={
+                <ProtectedRoute allowedRoles={['CUSTOMER', 'TECHNICIAN', 'WORKSHOP_MANAGER']}>
+                  <MaintenancePage />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/billing"
               element={

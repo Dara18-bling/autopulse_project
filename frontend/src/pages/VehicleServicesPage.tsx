@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Pencil, RefreshCw, Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { inventoryApi, vehicleServicesApi } from '../api/autopulse';
+import { billingApi, inventoryApi, vehicleServicesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
+import { PageNotificationAlert } from '../components/PageNotificationAlert';
+import { TablePagination, TABLE_PAGE_SIZE } from '../components/TablePagination';
+import { confirmAction } from '../utils/confirmAction';
 import { useAuth } from '../context/AuthContext';
 import { Appointment, InventoryItem, ServiceProgress } from '../types';
 
@@ -27,6 +30,8 @@ export const VehicleServicesPage: React.FC = () => {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
+  const [servicePage, setServicePage] = useState(1);
+  const [partPage, setPartPage] = useState(1);
 
   const [serviceProgress, setServiceProgress] = useState<ServiceProgress | ''>('');
   const [odometerReading, setOdometerReading] = useState('');
@@ -55,11 +60,12 @@ export const VehicleServicesPage: React.FC = () => {
       service.serviceProgress,
     ].some((value) => String(value ?? '').toLowerCase().includes(searchText));
   });
+  const pageServices = visibleServices.slice((servicePage - 1) * TABLE_PAGE_SIZE, servicePage * TABLE_PAGE_SIZE);
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const res = await vehicleServicesApi.list({ limit: 50 });
+      const res = await vehicleServicesApi.list({ limit: 100 });
       setServices(res.data);
       if (canEdit) {
         const invRes = await inventoryApi.list({ limit: 100 });
@@ -78,6 +84,7 @@ export const VehicleServicesPage: React.FC = () => {
 
   const syncSelected = (appt: Appointment) => {
     setSelected(appt);
+    setPartPage(1);
     setServiceProgress(appt.serviceProgress || '');
     setOdometerReading(
       appt.odometerReading !== null ? String(appt.odometerReading) : '',
@@ -92,7 +99,21 @@ export const VehicleServicesPage: React.FC = () => {
     loadData();
   }, [canEdit]);
 
+  useEffect(() => { setServicePage(1); }, [serviceSearch]);
+  useEffect(() => {
+    const lastPage = Math.max(1, Math.ceil(visibleServices.length / TABLE_PAGE_SIZE));
+    if (servicePage > lastPage) setServicePage(lastPage);
+  }, [servicePage, visibleServices.length]);
+
+  const selectedParts = selected?.appointmentItems ?? [];
+  const pageParts = selectedParts.slice((partPage - 1) * TABLE_PAGE_SIZE, partPage * TABLE_PAGE_SIZE);
+  useEffect(() => {
+    const lastPage = Math.max(1, Math.ceil(selectedParts.length / TABLE_PAGE_SIZE));
+    if (partPage > lastPage) setPartPage(lastPage);
+  }, [partPage, selectedParts.length]);
+
   const handleStartIntake = async (appt: Appointment) => {
+    if (!confirmAction(`start service intake for appointment #${appt.appointmentId}`)) return;
     setError('');
     setMessage('');
     try {
@@ -112,6 +133,7 @@ export const VehicleServicesPage: React.FC = () => {
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected) return;
+    if (!confirmAction(`save service updates for appointment #${selected.appointmentId}`)) return;
     setError('');
     setMessage('');
     try {
@@ -138,6 +160,7 @@ export const VehicleServicesPage: React.FC = () => {
   const handleAddPart = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected || !partItemId) return;
+    if (!confirmAction('record this part and update inventory stock')) return;
     setError('');
     setMessage('');
     try {
@@ -167,6 +190,19 @@ export const VehicleServicesPage: React.FC = () => {
     }
   };
 
+  const handleGenerateInvoice = async (appointment: Appointment) => {
+    if (!confirmAction(`generate an invoice for appointment #${appointment.appointmentId}`)) return;
+    setError('');
+    setMessage('');
+    try {
+      await billingApi.createInvoice({ appointmentId: appointment.appointmentId });
+      setMessage(`Invoice generated for Appointment #${appointment.appointmentId}.`);
+      navigate('/billing');
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
   const handleUpdatePart = async (itemId: number) => {
     if (!selected) return;
     const quantityUsed = Number(editingPartQty);
@@ -174,6 +210,7 @@ export const VehicleServicesPage: React.FC = () => {
       setError('Part quantity must be greater than zero.');
       return;
     }
+    if (!confirmAction('save this part quantity and adjust inventory stock')) return;
     setError('');
     setMessage('');
     try {
@@ -202,12 +239,14 @@ export const VehicleServicesPage: React.FC = () => {
         </div>
       </div>
 
+      <PageNotificationAlert section="vehicleServices" />
+
       {error && <div className="alert alert-error">{error}</div>}
       {message && <div className="alert alert-success">{message}</div>}
 
       <div className="card">
         <h3 className="card-title">Service Records</h3>
-        {user?.role === 'WORKSHOP_MANAGER' && (
+        {canEdit && (
           <div className="service-record-search-bar">
             <label className="reservation-search">
               <Search size={16} aria-hidden="true" />
@@ -257,7 +296,7 @@ export const VehicleServicesPage: React.FC = () => {
                     <td colSpan={7}>No service records match your search.</td>
                   </tr>
                 ) : (
-                  visibleServices.map((s) => (
+                  pageServices.map((s) => (
                     <tr key={s.appointmentId}>
                       <td>#{s.appointmentId}</td>
                       <td>
@@ -290,15 +329,16 @@ export const VehicleServicesPage: React.FC = () => {
                           >
                             {canEdit && s.serviceProgress !== 'COMPLETED' ? 'Manage' : 'View Details'}
                           </button>
-                          {user?.role === 'WORKSHOP_MANAGER' && s.serviceProgress === 'COMPLETED' && (
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              onClick={() => navigate('/billing')}
-                            >
-                              Billing
-                            </button>
-                          )}
+                          {user?.role === 'WORKSHOP_MANAGER' &&
+                            (s.status === 'COMPLETED' || s.serviceProgress === 'COMPLETED' || s.serviceProgress === 'RELEASED') && (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => s.invoice ? navigate('/billing') : void handleGenerateInvoice(s)}
+                              >
+                                {s.invoice ? 'Billing' : 'Generate Invoice'}
+                              </button>
+                            )}
                         </div>
                       </td>
                     </tr>
@@ -308,6 +348,7 @@ export const VehicleServicesPage: React.FC = () => {
             </table>
           </div>
         )}
+        <TablePagination page={servicePage} totalItems={visibleServices.length} onPageChange={setServicePage} disabled={loading} />
       </div>
 
       {selected && (
@@ -436,7 +477,8 @@ export const VehicleServicesPage: React.FC = () => {
 
           <hr style={{ border: 0, borderTop: '1px solid #e2e8f0', margin: '18px 0' }} />
           <h4>Parts Used</h4>
-          {selected.appointmentItems && selected.appointmentItems.length > 0 ? (
+          {selectedParts.length > 0 ? (
+            <div className="table-wrap">
             <table>
               <thead>
                 <tr>
@@ -449,7 +491,7 @@ export const VehicleServicesPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {selected.appointmentItems.map((pi) => (
+                {pageParts.map((pi) => (
                   <tr key={`${pi.appointmentId}-${pi.itemId}`}>
                     <td>{pi.inventoryItem?.sku}</td>
                     <td>{pi.inventoryItem?.itemName}</td>
@@ -504,9 +546,11 @@ export const VehicleServicesPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
+            </div>
           ) : (
             <p style={{ fontSize: 13, color: '#64748b' }}>No parts recorded.</p>
           )}
+          <TablePagination page={partPage} totalItems={selectedParts.length} onPageChange={setPartPage} disabled={loading} />
 
           {canEdit &&
             selected.serviceProgress !== 'RELEASED' &&

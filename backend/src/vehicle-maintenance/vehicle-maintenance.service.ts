@@ -414,8 +414,13 @@ export class VehicleMaintenanceService {
       });
     }
 
-    qb.orderBy('reminder.dueDate', 'ASC')
-      .addOrderBy('reminder.dueMileage', 'ASC')
+    if (currentUser.role === UserRole.WORKSHOP_MANAGER) {
+      qb.orderBy('reminder.reminderId', 'ASC');
+    } else {
+      qb.orderBy('reminder.dueDate', 'ASC')
+        .addOrderBy('reminder.dueMileage', 'ASC');
+    }
+    qb
       .skip((page - 1) * limit)
       .take(limit);
 

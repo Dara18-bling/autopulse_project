@@ -11,6 +11,7 @@ import { AppointmentItem } from '../vehicle-services/entities/appointment-item.e
 import { InventoryTransaction } from '../inventory/entities/inventory-transaction.entity';
 import { Invoice } from '../billing/entities/invoice.entity';
 import { Payment } from '../billing/entities/payment.entity';
+import { InvoiceAdditionalItem } from '../billing/entities/invoice-additional-item.entity';
 import { MaintenanceReminder } from '../vehicle-maintenance/entities/maintenance-reminder.entity';
 
 dotenv.config();
@@ -26,6 +27,7 @@ export const allEntities = [
   InventoryTransaction,
   Invoice,
   Payment,
+  InvoiceAdditionalItem,
   MaintenanceReminder,
 ];
 

@@ -178,7 +178,12 @@ export class VehicleServicesService {
       });
     }
 
-    qb.orderBy('appt.scheduledStart', 'DESC')
+    if (currentUser.role === UserRole.WORKSHOP_MANAGER) {
+      qb.orderBy('appt.appointmentId', 'ASC');
+    } else {
+      qb.orderBy('appt.scheduledStart', 'DESC');
+    }
+    qb
       .skip((page - 1) * limit)
       .take(limit);
 

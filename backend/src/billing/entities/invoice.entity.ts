@@ -13,6 +13,7 @@ import { PaymentMethod, PaymentStatus } from '../../common/enums/autopulse.enums
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
 import { Appointment } from '../../reservations/entities/appointment.entity';
 import { Payment } from './payment.entity';
+import { InvoiceAdditionalItem } from './invoice-additional-item.entity';
 
 @Entity('invoices')
 export class Invoice {
@@ -43,6 +44,15 @@ export class Invoice {
     transformer: decimalTransformer,
   })
   itemsCost: number;
+
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    default: 0,
+    transformer: decimalTransformer,
+  })
+  additionalItemsCost: number;
 
   @Column({
     type: 'decimal',
@@ -83,6 +93,14 @@ export class Invoice {
   @JoinColumn({ name: 'appointmentId' })
   appointment: Appointment;
 
-  @OneToMany(() => Payment, (payment) => payment.invoice)
+  // A partial/stale inverse collection must never detach payment rows by
+  // nulling their non-nullable invoiceId. Payment lifecycle is managed via
+  // Payment rows, not by synchronizing this collection during Invoice saves.
+  @OneToMany(() => Payment, (payment) => payment.invoice, {
+    orphanedRowAction: 'disable',
+  })
   payments?: Payment[];
+
+  @OneToMany(() => InvoiceAdditionalItem, (item) => item.invoice)
+  additionalItems?: InvoiceAdditionalItem[];
 }

@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   CalendarClock,
   Car,
   CreditCard,
+  House,
   LayoutDashboard,
   LogOut,
   Package,
@@ -18,7 +19,15 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { LandingLogo } from '../components/landing/LandingLogo';
 import { UserRole } from '../types';
-import { appointmentsApi, inventoryApi } from '../api/autopulse';
+import {
+  appointmentsApi,
+  billingApi,
+  inventoryApi,
+  maintenanceApi,
+  usersApi,
+  vehicleServicesApi,
+} from '../api/autopulse';
+import { Appointment, PaginatedResponse } from '../types';
 import {
   MANAGER_NOTIFICATION_ACTION,
   ManagerNotificationKind,
@@ -33,10 +42,16 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   {
+    to: '/home',
+    label: 'Home',
+    icon: <House size={17} />,
+    roles: ['CUSTOMER'],
+  },
+  {
     to: '/dashboard',
     label: 'Dashboard',
     icon: <LayoutDashboard size={17} />,
-    roles: ['TECHNICIAN', 'WORKSHOP_MANAGER'],
+    roles: ['WORKSHOP_MANAGER'],
   },
   {
     to: '/vehicles',
@@ -82,7 +97,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     to: '/users',
-    label: 'Users & Technicians',
+    label: 'Users',
     icon: <Users size={17} />,
     roles: ['WORKSHOP_MANAGER'],
   },
@@ -96,12 +111,26 @@ const NAV_ITEMS: NavItem[] = [
 
 export const DashboardLayout: React.FC = () => {
   const { user, logout } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [notificationCounts, setNotificationCounts] = useState({
-    reservations: 0,
-    inventory: 0,
+  const [notificationCounts, setNotificationCounts] = useState<Record<string, number>>({});
+  const [informationalItemIds, setInformationalItemIds] = useState({
+    reservations: [] as number[],
+    vehicleServices: [] as number[],
   });
+  const [notificationsLoaded, setNotificationsLoaded] = useState(false);
+  const lastViewedPath = useRef<string | null>(null);
+
+  const loadAllPages = useCallback(async <T,>(load: (page: number) => Promise<PaginatedResponse<T>>) => {
+    const firstPage = await load(1);
+    const items = [...firstPage.data];
+    for (let page = 2; page <= firstPage.meta.totalPages; page += 1) {
+      const result = await load(page);
+      items.push(...result.data);
+    }
+    return items;
+  }, []);
 
   const getAcknowledgedIds = useCallback((kind: ManagerNotificationKind) => {
     if (!user) return new Set<number>();
@@ -120,62 +149,169 @@ export const DashboardLayout: React.FC = () => {
     }
   }, [user]);
 
+  const getViewedIds = useCallback((kind: 'customer-reservations' | 'customer-vehicle-services') => {
+    if (!user) return new Set<number>();
+    try {
+      const saved = window.localStorage.getItem(
+        `autopulse:viewed-notifications:${user.userId}:${kind}`,
+      );
+      const parsed: unknown = saved ? JSON.parse(saved) : [];
+      return new Set(
+        Array.isArray(parsed)
+          ? parsed.filter((id): id is number => Number.isInteger(id))
+          : [],
+      );
+    } catch {
+      return new Set<number>();
+    }
+  }, [user]);
+
+  const saveViewedIds = useCallback((kind: 'customer-reservations' | 'customer-vehicle-services', ids: Set<number>) => {
+    if (!user) return;
+    window.localStorage.setItem(
+      `autopulse:viewed-notifications:${user.userId}:${kind}`,
+      JSON.stringify([...ids]),
+    );
+  }, [user]);
+
   const refreshNotifications = useCallback(async () => {
-    if (user?.role !== 'WORKSHOP_MANAGER') return;
+    if (!user) return;
 
     try {
-      const [firstPage, lowStockItems] = await Promise.all([
-        appointmentsApi.list({ status: 'PENDING', page: 1, limit: 100 }),
-        inventoryApi.listLowStock(),
+      const isManager = user.role === 'WORKSHOP_MANAGER';
+      const canUseInventory = isManager || user.role === 'TECHNICIAN';
+      const [pendingAppointments, serviceAppointments, lowStockItems, reminders, unpaidInvoices, partialInvoices, pendingUsers] = await Promise.all([
+        isManager || user.role === 'CUSTOMER'
+          ? loadAllPages((page) => appointmentsApi.list({ status: 'PENDING', page, limit: 100 }))
+          : Promise.resolve([] as Appointment[]),
+        loadAllPages((page) => vehicleServicesApi.list({ page, limit: 100 })),
+        canUseInventory ? inventoryApi.listLowStock() : Promise.resolve([]),
+        loadAllPages((page) => maintenanceApi.list({ page, limit: 100 })),
+        user.role === 'CUSTOMER' || isManager
+          ? loadAllPages((page) => billingApi.listInvoices({ paymentStatus: 'UNPAID', page, limit: 100 }))
+          : Promise.resolve([]),
+        user.role === 'CUSTOMER' || isManager
+          ? loadAllPages((page) => billingApi.listInvoices({ paymentStatus: 'PARTIALLY_PAID', page, limit: 100 }))
+          : Promise.resolve([]),
+        isManager
+          ? loadAllPages((page) => usersApi.list({ accountStatus: 'PENDING', page, limit: 100 }))
+          : Promise.resolve([]),
       ]);
 
-      const pendingAppointments = [...firstPage.data];
-      const totalPages = firstPage.meta.totalPages;
-      for (let page = 2; page <= totalPages; page += 1) {
-        const result = await appointmentsApi.list({
-          status: 'PENDING',
-          page,
-          limit: 100,
-        });
-        pendingAppointments.push(...result.data);
+      const customerReservationIds = user.role === 'CUSTOMER'
+        ? pendingAppointments.map((item) => item.appointmentId)
+        : [];
+      const customerServiceIds = user.role === 'CUSTOMER'
+        ? serviceAppointments.filter((item) => item.serviceProgress === 'COMPLETED').map((item) => item.appointmentId)
+        : [];
+      setInformationalItemIds({
+        reservations: customerReservationIds,
+        vehicleServices: customerServiceIds,
+      });
+
+      const viewedReservationIds = user.role === 'CUSTOMER'
+        ? getViewedIds('customer-reservations')
+        : new Set<number>();
+      const viewedServiceIds = user.role === 'CUSTOMER'
+        ? getViewedIds('customer-vehicle-services')
+        : new Set<number>();
+      const nextCounts: Record<string, number> = {
+        reservations: user.role === 'CUSTOMER'
+          ? pendingAppointments.filter((item) => !viewedReservationIds.has(item.appointmentId)).length
+          : pendingAppointments.length,
+        vehicleServices: serviceAppointments.filter((item) => {
+          if (user.role === 'TECHNICIAN') {
+            return item.status === 'CONFIRMED' && item.serviceProgress !== 'COMPLETED' && item.serviceProgress !== 'RELEASED';
+          }
+          if (user.role === 'CUSTOMER') {
+            return item.serviceProgress === 'COMPLETED' &&
+              !viewedServiceIds.has(item.appointmentId);
+          }
+          return item.serviceProgress !== null && item.serviceProgress !== 'RELEASED' &&
+            (item.serviceProgress !== 'COMPLETED' || !item.invoice);
+        }).length,
+        maintenance: reminders.filter((item) => item.isDue).length,
+        billing: unpaidInvoices.length + partialInvoices.length,
+        users: pendingUsers.length,
+      };
+
+      if (canUseInventory) nextCounts.inventory = lowStockItems.length;
+
+      if (isManager) {
+        const reservationAcknowledgements = getAcknowledgedIds('reservation');
+        const pendingIds = new Set(pendingAppointments.map((item) => item.appointmentId));
+        const activeReservationAcknowledgements = new Set(
+          [...reservationAcknowledgements].filter((id) => pendingIds.has(id)),
+        );
+        const lowStockAcknowledgements = getAcknowledgedIds('inventory');
+        const lowStockIds = new Set(lowStockItems.map((item) => item.itemId));
+        const activeInventoryAcknowledgements = new Set(
+          [...lowStockAcknowledgements].filter((id) => lowStockIds.has(id)),
+        );
+        window.localStorage.setItem(
+          `autopulse:manager-notifications:${user.userId}:reservation`,
+          JSON.stringify([...activeReservationAcknowledgements]),
+        );
+        window.localStorage.setItem(
+          `autopulse:manager-notifications:${user.userId}:inventory`,
+          JSON.stringify([...activeInventoryAcknowledgements]),
+        );
+        nextCounts.reservations = pendingAppointments.filter(
+          (item) => !activeReservationAcknowledgements.has(item.appointmentId),
+        ).length;
+        nextCounts.inventory = lowStockItems.filter(
+          (item) => !activeInventoryAcknowledgements.has(item.itemId),
+        ).length;
       }
 
-      const reservationAcknowledgements = getAcknowledgedIds('reservation');
-      const pendingIds = new Set(pendingAppointments.map((item) => item.appointmentId));
-      const activeReservationAcknowledgements = new Set(
-        [...reservationAcknowledgements].filter((id) => pendingIds.has(id)),
-      );
-      const lowStockAcknowledgements = getAcknowledgedIds('inventory');
-      const lowStockIds = new Set(lowStockItems.map((item) => item.itemId));
-      const activeInventoryAcknowledgements = new Set(
-        [...lowStockAcknowledgements].filter((id) => lowStockIds.has(id)),
-      );
-
-      window.localStorage.setItem(
-        `autopulse:manager-notifications:${user.userId}:reservation`,
-        JSON.stringify([...activeReservationAcknowledgements]),
-      );
-      window.localStorage.setItem(
-        `autopulse:manager-notifications:${user.userId}:inventory`,
-        JSON.stringify([...activeInventoryAcknowledgements]),
-      );
-
-      setNotificationCounts({
-        reservations: pendingAppointments.filter(
-          (item) => !activeReservationAcknowledgements.has(item.appointmentId),
-        ).length,
-        inventory: lowStockItems.filter(
-          (item) => !activeInventoryAcknowledgements.has(item.itemId),
-        ).length,
-      });
+      setNotificationCounts(nextCounts);
+      setNotificationsLoaded(true);
     } catch {
       // Keep the last known counts if a refresh fails.
     }
-  }, [getAcknowledgedIds, user]);
+  }, [getAcknowledgedIds, getViewedIds, loadAllPages, user]);
 
   useEffect(() => {
-    if (user?.role !== 'WORKSHOP_MANAGER') return;
+    setNotificationsLoaded(false);
+    lastViewedPath.current = null;
+  }, [user?.userId]);
 
+  useEffect(() => {
+    if (!user || user.role !== 'CUSTOMER' || !notificationsLoaded) return;
+
+    const section = location.pathname === '/reservations'
+      ? 'reservations'
+      : location.pathname === '/vehicle-services'
+        ? 'vehicleServices'
+        : null;
+    if (!section) {
+      lastViewedPath.current = location.pathname;
+      return;
+    }
+    const viewKey = `${user.userId}:${location.pathname}`;
+    if (lastViewedPath.current === viewKey) return;
+    lastViewedPath.current = viewKey;
+
+    const storageKind = section === 'reservations'
+      ? 'customer-reservations'
+      : 'customer-vehicle-services';
+    const viewedIds = getViewedIds(storageKind);
+    informationalItemIds[section].forEach((id) => viewedIds.add(id));
+    saveViewedIds(storageKind, viewedIds);
+    setNotificationCounts((current) => ({ ...current, [section]: 0 }));
+  }, [
+    getViewedIds,
+    informationalItemIds,
+    location.pathname,
+    notificationsLoaded,
+    saveViewedIds,
+    user,
+  ]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    setNotificationsLoaded(false);
     void refreshNotifications();
     const intervalId = window.setInterval(() => void refreshNotifications(), 60_000);
     const onFocus = () => void refreshNotifications();
@@ -194,10 +330,12 @@ export const DashboardLayout: React.FC = () => {
     };
 
     window.addEventListener('focus', onFocus);
+    window.addEventListener('autopulse:notification-refresh', onFocus);
     window.addEventListener(MANAGER_NOTIFICATION_ACTION, onAction);
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('autopulse:notification-refresh', onFocus);
       window.removeEventListener(MANAGER_NOTIFICATION_ACTION, onAction);
     };
   }, [getAcknowledgedIds, refreshNotifications, user]);
@@ -245,37 +383,46 @@ export const DashboardLayout: React.FC = () => {
           id="primary-navigation"
           className={`nav-links${isMenuOpen ? ' is-open' : ''}`}
         >
-          {visibleNav.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) =>
-                `nav-link${isActive ? ' active' : ''}`
-              }
-              onClick={() => setIsMenuOpen(false)}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-              {user.role === 'WORKSHOP_MANAGER' &&
-                ((item.to === '/reservations' && notificationCounts.reservations > 0) ||
-                  (item.to === '/inventory' && notificationCounts.inventory > 0)) && (
+          {visibleNav.map((item) => {
+            const notificationKey = item.to === '/vehicle-services' ? 'vehicleServices' : item.to.slice(1);
+            const count = notificationCounts[notificationKey] ?? 0;
+            const alertLabel = notificationKey === 'vehicleServices'
+              ? user.role === 'CUSTOMER'
+                ? 'ready'
+                : user.role === 'TECHNICIAN'
+                  ? 'assigned'
+                  : 'service alerts'
+              : notificationKey === 'reservations'
+                ? 'pending'
+                : notificationKey === 'inventory'
+                  ? 'low stock'
+                  : notificationKey === 'maintenance'
+                    ? 'due'
+                    : notificationKey === 'billing'
+                      ? 'outstanding'
+                      : 'pending accounts';
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) =>
+                  `nav-link${isActive ? ' active' : ''}`
+                }
+                onClick={() => setIsMenuOpen(false)}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+                {count > 0 && (
                   <span
                     className="nav-notification-badge"
-                    aria-label={`${item.to === '/reservations' ? notificationCounts.reservations : notificationCounts.inventory} ${item.to === '/reservations' ? 'new reservations' : 'low-stock products'}`}
+                    aria-label={`${count} ${alertLabel} ${item.label.toLowerCase()}`}
                   >
-                    {Math.min(
-                      item.to === '/reservations'
-                        ? notificationCounts.reservations
-                        : notificationCounts.inventory,
-                      99,
-                    )}
-                    {(item.to === '/reservations'
-                      ? notificationCounts.reservations
-                      : notificationCounts.inventory) > 99 && '+'}
+                    {Math.min(count, 99)}{count > 99 && '+'}
                   </span>
                 )}
-            </NavLink>
-          ))}
+              </NavLink>
+            );
+          })}
           <button
             type="button"
             className="btn btn-secondary mobile-signout"
@@ -304,7 +451,7 @@ export const DashboardLayout: React.FC = () => {
           <div style={{ fontSize: 13, color: '#64748b' }}>{user.email}</div>
         </header>
         <main className="content">
-          <Outlet />
+          <Outlet context={{ notificationCounts }} />
         </main>
       </div>
     </div>

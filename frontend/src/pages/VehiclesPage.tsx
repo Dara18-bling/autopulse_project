@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { History, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { maintenanceApi, vehiclesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
+import { confirmAction } from '../utils/confirmAction';
 import { StatusBadge } from '../components/StatusBadge';
+import { TablePagination, TABLE_PAGE_SIZE } from '../components/TablePagination';
 import { useAuth } from '../context/AuthContext';
 import {
   OTHER_VEHICLE_OPTION,
@@ -16,6 +18,7 @@ export const VehiclesPage: React.FC = () => {
   const isManager = user?.role === 'WORKSHOP_MANAGER';
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [vehicleSearch, setVehicleSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -54,6 +57,13 @@ export const VehiclesPage: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [isManager, vehicleSearch]);
 
+  const pageVehicles = vehicles.slice((page - 1) * TABLE_PAGE_SIZE, page * TABLE_PAGE_SIZE);
+  useEffect(() => { setPage(1); }, [vehicleSearch]);
+  useEffect(() => {
+    const lastPage = Math.max(1, Math.ceil(vehicles.length / TABLE_PAGE_SIZE));
+    if (page > lastPage) setPage(lastPage);
+  }, [page, vehicles.length]);
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     const normalizedPlate = plateNumber.trim().toUpperCase();
@@ -88,6 +98,7 @@ export const VehiclesPage: React.FC = () => {
         setError('Vehicle make and model must each be 60 characters or fewer.');
         return;
       }
+      if (!confirmAction('register this vehicle')) return;
       await vehiclesApi.create({
         ownerUserId: isManager && ownerUserId ? Number(ownerUserId) : undefined,
         plateNumber: plateNumber.trim().toUpperCase(),
@@ -123,6 +134,7 @@ export const VehiclesPage: React.FC = () => {
       setError('Please enter a valid non-negative integer mileage.');
       return;
     }
+    if (!confirmAction(`update the mileage for ${vehicle.plateNumber} to ${nextMileage.toLocaleString()} km`)) return;
     setError('');
     setMessage('');
     try {
@@ -341,7 +353,7 @@ export const VehiclesPage: React.FC = () => {
                     <td colSpan={isManager ? 7 : 5}>No vehicles found.</td>
                   </tr>
                 ) : (
-                  vehicles.map((v) => (
+                  pageVehicles.map((v) => (
                     <tr key={v.vehicleId}>
                       {isManager && <td className="vehicle-id-column">#{v.vehicleId}</td>}
                       <td className={isManager ? 'vehicle-centered-column' : undefined}><strong>{v.plateNumber}</strong></td>
@@ -392,6 +404,7 @@ export const VehiclesPage: React.FC = () => {
             </table>
           </div>
         )}
+        <TablePagination page={page} totalItems={vehicles.length} onPageChange={setPage} disabled={loading} />
       </div>
 
       {historyData && (
