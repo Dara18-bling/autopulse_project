@@ -72,6 +72,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         };
       }).driverError;
       const code = driverError?.code;
+      const constraintName = driverError?.sqlMessage?.match(
+        /CONSTRAINT [`'\"]([^`'\"]+)[`'\"]/i,
+      )?.[1];
 
       if (process.env.NODE_ENV === 'development') {
         const endpoint = `${request.method} ${request.path}`;
@@ -85,6 +88,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
             `Database error on ${endpoint}`,
             `error.message: ${mysqlMessage}`,
             `error.code: ${code ?? 'UNKNOWN'}`,
+            constraintName ? `constraint: ${constraintName}` : undefined,
             sqlMessage ? `error.sqlMessage: ${sqlMessage}` : undefined,
             sql ? `error.sql: ${redactSqlLiterals(sql)}` : undefined,
           ]
@@ -103,7 +107,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       ) {
         statusCode = HttpStatus.BAD_REQUEST;
         message = 'Referenced parent record does not exist.';
-        errors = ['Invalid foreign key reference.'];
+        errors =
+          process.env.NODE_ENV === 'development'
+            ? [
+                `MySQL ${code}: ${driverError?.sqlMessage ? safeDatabaseMessage(driverError.sqlMessage) : 'No SQL message provided.'}`,
+                constraintName ? `Constraint: ${constraintName}` : 'Constraint: unavailable',
+              ]
+            : ['Invalid foreign key reference.'];
       } else if (code === 'ER_ROW_IS_REFERENCED_2') {
         statusCode = HttpStatus.CONFLICT;
         message = 'Record cannot be deleted because it is referenced by other records.';

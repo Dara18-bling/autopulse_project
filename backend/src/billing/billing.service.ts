@@ -3,10 +3,11 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, QueryFailedError, Repository } from 'typeorm';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import {
   AppointmentStatus,
@@ -47,6 +48,8 @@ const INVOICE_DETAIL_RELATIONS: string[] = [
 
 @Injectable()
 export class BillingService {
+  private readonly logger = new Logger(BillingService.name);
+
   constructor(
     @InjectRepository(Invoice)
     private readonly invoiceRepository: Repository<Invoice>,
@@ -337,73 +340,107 @@ export class BillingService {
     dto: RecordPaymentDto,
     currentUser: AuthenticatedUser,
   ) {
-    return this.dataSource.transaction(async (manager) => {
-      const invoice = await manager.findOne(Invoice, {
-        where: { invoiceId },
-        relations: ['payments'],
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!invoice) {
-        throw new NotFoundException(`Invoice #${invoiceId} not found.`);
-      }
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        const invoice = await manager.findOne(Invoice, {
+          where: { invoiceId },
+          relations: ['payments'],
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!invoice) {
+          throw new NotFoundException(`Invoice #${invoiceId} not found.`);
+        }
 
-      if (invoice.paymentStatus === PaymentStatus.VOIDED) {
-        throw new ConflictException('Cannot record payment on a voided invoice.');
-      }
-      if (invoice.paymentStatus === PaymentStatus.PAID) {
-        throw new ConflictException('Invoice is already fully paid.');
-      }
+        if (invoice.paymentStatus === PaymentStatus.VOIDED) {
+          throw new ConflictException('Cannot record payment on a voided invoice.');
+        }
+        if (invoice.paymentStatus === PaymentStatus.PAID) {
+          throw new ConflictException('Invoice is already fully paid.');
+        }
 
-      const alreadyPaidCents = (invoice.payments ?? []).reduce(
-        (sum, payment) => sum + toCents(payment.amount),
-        0n,
-      );
-      const totalAmountCents = toCents(invoice.totalAmount);
-      const outstandingBalanceCents = totalAmountCents - alreadyPaidCents;
-      const paymentAmountCents = toCents(dto.amount);
-
-      if (paymentAmountCents > outstandingBalanceCents) {
-        throw new BadRequestException(
-          `Payment amount (${centsToAmount(paymentAmountCents)}) exceeds outstanding balance (${centsToAmount(outstandingBalanceCents)}).`,
+        const alreadyPaidCents = (invoice.payments ?? []).reduce(
+          (sum, payment) => sum + toCents(payment.amount),
+          0n,
         );
-      }
+        const totalAmountCents = toCents(invoice.totalAmount);
+        const outstandingBalanceCents = totalAmountCents - alreadyPaidCents;
+        const paymentAmountCents = toCents(dto.amount);
 
-      const payment = manager.create(Payment, {
-        invoiceId: invoice.invoiceId,
-        amount: centsToAmount(paymentAmountCents),
-        paymentMethod: dto.paymentMethod,
-        paymentDate: new Date(),
-        referenceNumber: dto.referenceNumber?.trim() || null,
-        recordedByUserId: currentUser.userId,
-        notes: dto.notes?.trim() || null,
+        if (paymentAmountCents > outstandingBalanceCents) {
+          throw new BadRequestException(
+            `Payment amount (${centsToAmount(paymentAmountCents)}) exceeds outstanding balance (${centsToAmount(outstandingBalanceCents)}).`,
+          );
+        }
+
+        const payment = manager.create(Payment, {
+          invoiceId: invoice.invoiceId,
+          amount: centsToAmount(paymentAmountCents),
+          paymentMethod: dto.paymentMethod,
+          paymentDate: new Date(),
+          referenceNumber: dto.referenceNumber?.trim() || null,
+          recordedByUserId: currentUser.userId,
+          notes: dto.notes?.trim() || null,
+        });
+        const savedPayment = await manager.save(Payment, payment);
+
+        const newPaidTotalCents = alreadyPaidCents + paymentAmountCents;
+        const newBalanceCents = totalAmountCents - newPaidTotalCents;
+
+        invoice.paymentMethod = dto.paymentMethod;
+        if (newBalanceCents <= 0n) {
+          invoice.paymentStatus = PaymentStatus.PAID;
+          invoice.paidAt = new Date();
+        } else {
+          invoice.paymentStatus = PaymentStatus.PARTIALLY_PAID;
+        }
+
+        await manager.save(Invoice, invoice);
+
+        const full = await manager.findOne(Invoice, {
+          where: { invoiceId },
+          relations: INVOICE_DETAIL_RELATIONS,
+        });
+        return {
+          payment: savedPayment,
+          invoice: protectUserContacts(
+            this.withComputedBalances(full!),
+            currentUser,
+          ),
+        };
       });
-      const savedPayment = await manager.save(Payment, payment);
+    } catch (error) {
+      if (
+        process.env.NODE_ENV === 'development' &&
+        error instanceof QueryFailedError
+      ) {
+        const driverError = (error as QueryFailedError & {
+          driverError?: { code?: string; sqlMessage?: string };
+        }).driverError;
+        const sql = error.query;
+        const operation = sql.trim().split(/\s+/).slice(0, 3).join(' ');
+        const sqlMessage =
+          driverError?.sqlMessage ?? 'Driver did not provide sqlMessage.';
+        const safeSqlMessage = sqlMessage.replace(
+          /'(?:\\.|''|[^'])*'/g,
+          "'[REDACTED]'",
+        );
+        const constraint = safeSqlMessage.match(
+          /CONSTRAINT [`'\"]([^`'\"]+)[`'\"]/i,
+        )?.[1];
 
-      const newPaidTotalCents = alreadyPaidCents + paymentAmountCents;
-      const newBalanceCents = totalAmountCents - newPaidTotalCents;
-
-      invoice.paymentMethod = dto.paymentMethod;
-      if (newBalanceCents <= 0n) {
-        invoice.paymentStatus = PaymentStatus.PAID;
-        invoice.paidAt = new Date();
-      } else {
-        invoice.paymentStatus = PaymentStatus.PARTIALLY_PAID;
+        this.logger.error([
+          'Payment transaction database query failed.',
+          `invoiceId: ${invoiceId}`,
+          `recordedByUserId: ${currentUser.userId}`,
+          `operation: ${operation}`,
+          `mysqlErrorCode: ${driverError?.code ?? 'UNKNOWN'}`,
+          `constraint: ${constraint ?? 'UNKNOWN'}`,
+          `sqlMessage: ${safeSqlMessage}`,
+          `sql: ${sql}`,
+        ].join('\n'));
       }
-
-      await manager.save(Invoice, invoice);
-
-      const full = await manager.findOne(Invoice, {
-        where: { invoiceId },
-        relations: INVOICE_DETAIL_RELATIONS,
-      });
-      return {
-        payment: savedPayment,
-        invoice: protectUserContacts(
-          this.withComputedBalances(full!),
-          currentUser,
-        ),
-      };
-    });
+      throw error;
+    }
   }
 
   async findAllPayments(
