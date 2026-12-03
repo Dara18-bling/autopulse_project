@@ -66,6 +66,14 @@ export class InventoryService {
   async create(dto: CreateInventoryItemDto, currentUser: AuthenticatedUser) {
     const sku = dto.sku.trim().toUpperCase();
     const initialQty = Number(dto.quantityInStock ?? 0);
+    const reorderLevel = Number(dto.reorderLevel ?? 0);
+    const requestedHardLimit = Number(dto.hardLimit ?? 0);
+    if (requestedHardLimit !== 0) {
+      throw new BadRequestException(
+        'No Stock is fixed at zero and cannot be changed.',
+      );
+    }
+    const hardLimit = 0;
 
     return this.withSkuLock(sku, () =>
       this.dataSource.transaction(async (manager) => {
@@ -83,7 +91,8 @@ export class InventoryService {
           description: dto.description?.trim() || null,
           quantityInStock: initialQty,
           unitOfMeasure: dto.unitOfMeasure.trim(),
-          reorderLevel: Number(dto.reorderLevel ?? 0),
+          reorderLevel,
+          hardLimit,
           unitCost: Number(dto.unitCost),
           supplierName: dto.supplierName?.trim() || null,
           isActive: dto.isActive ?? true,
@@ -94,12 +103,12 @@ export class InventoryService {
         if (initialQty > 0) {
           const tx = manager.create(InventoryTransaction, {
             itemId: saved.itemId,
-            transactionType: InventoryTransactionType.INCOMING,
+            transactionType: InventoryTransactionType.RESTOCKED,
             quantity: initialQty,
             transactionDate: new Date(),
             responsibleUserId: currentUser.userId,
             appointmentId: null,
-            notes: 'Initial stock entry upon item creation.',
+            notes: 'Initial restock upon item creation.',
           });
           await manager.save(InventoryTransaction, tx);
         }
@@ -172,7 +181,11 @@ export class InventoryService {
     return item;
   }
 
-  async update(itemId: number, dto: UpdateInventoryItemDto) {
+  async update(
+    itemId: number,
+    dto: UpdateInventoryItemDto,
+    currentUser: AuthenticatedUser,
+  ) {
     return this.dataSource.transaction(async (manager) => {
       const item = await manager.findOne(InventoryItem, {
         where: { itemId },
@@ -183,6 +196,26 @@ export class InventoryService {
       }
 
       const apply = async () => {
+        if (dto.quantityInStock !== undefined) {
+          const nextQuantity = Number(dto.quantityInStock);
+          const delta = Number((nextQuantity - Number(item.quantityInStock)).toFixed(2));
+          if (delta !== 0) {
+            item.quantityInStock = nextQuantity;
+            await manager.save(InventoryItem, item);
+            await manager.save(
+              InventoryTransaction,
+              manager.create(InventoryTransaction, {
+                itemId,
+                transactionType: InventoryTransactionType.ADJUSTMENT,
+                quantity: delta,
+                transactionDate: new Date(),
+                responsibleUserId: currentUser.userId,
+                appointmentId: null,
+                notes: 'Stock corrected while editing inventory item.',
+              }),
+            );
+          }
+        }
         if (dto.sku !== undefined) {
           const nextSku = dto.sku.trim().toUpperCase();
           if (nextSku !== item.sku) {
@@ -207,6 +240,12 @@ export class InventoryService {
         if (dto.reorderLevel !== undefined) {
           item.reorderLevel = Number(dto.reorderLevel);
         }
+        if (dto.hardLimit !== undefined && Number(dto.hardLimit) !== 0) {
+          throw new BadRequestException(
+            'No Stock is fixed at zero and cannot be changed.',
+          );
+        }
+        item.hardLimit = 0;
         if (dto.unitCost !== undefined) {
           item.unitCost = Number(dto.unitCost);
         }
@@ -238,7 +277,7 @@ export class InventoryService {
       dto.quantity <= 0
     ) {
       throw new BadRequestException(
-        'Quantity must be a positive number for INCOMING, USAGE, and RETURN movements.',
+        'Quantity must be a positive number for INCOMING, RESTOCKED, USAGE, and RETURN movements.',
       );
     }
 
@@ -273,6 +312,7 @@ export class InventoryService {
 
       if (
         dto.transactionType === InventoryTransactionType.INCOMING ||
+        dto.transactionType === InventoryTransactionType.RESTOCKED ||
         dto.transactionType === InventoryTransactionType.RETURN
       ) {
         nextStock = currentStock + qty;

@@ -8,6 +8,7 @@ const BADGE_MAP: Record<string, string> = {
   RELEASED: 'badge-green',
   PAID: 'badge-green',
   INCOMING: 'badge-green',
+  RESTOCKED: 'badge-green',
   RETURN: 'badge-blue',
   PENDING: 'badge-amber',
   BUSY: 'badge-amber',
@@ -29,5 +30,8 @@ const BADGE_MAP: Record<string, string> = {
 export const StatusBadge: React.FC<{ status?: string | null }> = ({ status }) => {
   if (!status) return <span className="badge">—</span>;
   const cls = BADGE_MAP[status] || '';
-  return <span className={`badge ${cls}`}>{status.replace(/_/g, ' ')}</span>;
+  const label = status === 'RESTOCKED' || status === 'INCOMING'
+    ? 'Restocked'
+    : status.replace(/_/g, ' ');
+  return <span className={`badge ${cls}`}>{label}</span>;
 };

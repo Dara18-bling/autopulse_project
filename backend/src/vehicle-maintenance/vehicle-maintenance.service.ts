@@ -505,10 +505,10 @@ export class VehicleMaintenanceService {
         reminder.reminderType = dto.reminderType;
       }
       if (dto.dueDate !== undefined) {
-        reminder.dueDate = dto.dueDate.slice(0, 10);
+        reminder.dueDate = dto.dueDate ? dto.dueDate.slice(0, 10) : null;
       }
       if (dto.dueMileage !== undefined) {
-        reminder.dueMileage = dto.dueMileage;
+        reminder.dueMileage = dto.dueMileage ?? null;
       }
       if (dto.status !== undefined) {
         reminder.status = dto.status;

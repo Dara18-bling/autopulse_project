@@ -444,9 +444,15 @@ a:hover {
 .service-record-search-bar { display: grid; grid-template-columns: minmax(0, 1fr) 40px; align-items: center; gap: 8px; margin: 0 0 14px; }
 .service-record-search-bar .reservation-search input { min-height: 40px; padding: 8px 12px 8px 36px; border-color: #b8c4d3; border-radius: 7px; }
 .service-record-search-bar .vehicle-refresh-button { justify-self: stretch; }
+.inventory-search-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-width: 0; margin: 0 0 14px; }
+.inventory-search-controls .reservation-search { min-width: 0; }
+.inventory-search-controls .reservation-filter-control { justify-self: end; }
+.inventory-search-controls .reservation-filter-button { min-height: 40px; white-space: nowrap; }
+.inventory-search-controls .reservation-filter-menu { right: 0; left: auto; z-index: 5; }
 
 @media (max-width: 900px) { .manager-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .manager-list-grid { grid-template-columns: 1fr; } .manager-stat-card { padding: 14px; gap: 10px; } .manager-stat-icon { width: 40px; height: 40px; } .sales-heading { flex-direction: column; } .vehicle-search-bar { grid-template-columns: minmax(0, 1fr) 40px; } .vehicle-search-bar input { min-width: 0; } .service-record-search-bar { grid-template-columns: minmax(0, 1fr) 40px; } }
+@media (max-width: 480px) { .inventory-search-controls { grid-template-columns: minmax(0, 1fr); gap: 8px; } .inventory-search-controls .reservation-filter-control { justify-self: stretch; } .inventory-search-controls .reservation-filter-button { justify-content: center; width: 100%; } .inventory-search-controls .reservation-filter-menu { right: 0; left: 0; width: 100%; } }
 
 .form-grid {
   display: grid;
@@ -988,6 +994,7 @@ td {
 .service-editor-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .service-editor-heading h3 { margin: 0; }
 .service-editor-backdrop { z-index: 80; }
+.vehicle-service-modal-backdrop { display: grid; place-items: center; overflow-y: auto; }
 .service-edit-modal { width: min(900px, 100%); max-width: 900px; max-height: min(92vh, 960px); padding: 20px; }
 .service-table-wrap { overflow-x: auto; }
 .service-management-table { width: 100%; min-width: 980px; table-layout: fixed; }

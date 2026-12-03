@@ -267,6 +267,7 @@ export const inventoryApi = {
     quantityInStock?: number;
     unitOfMeasure: string;
     reorderLevel?: number;
+    hardLimit?: number;
     unitCost: number;
     supplierName?: string;
   }) => apiClient.post<InventoryItem>('/inventory-items', payload).then((r) => r.data),
@@ -289,7 +290,7 @@ export const inventoryApi = {
       )
       .then((r) => r.data),
   remove: (id: number) => apiClient.delete(`/inventory-items/${id}`),
-  listTransactions: (params?: { limit?: number }) =>
+  listTransactions: (params?: { page?: number; limit?: number }) =>
     apiClient
       .get<PaginatedResponse<InventoryTransaction>>('/inventory-transactions', {
         params,
@@ -323,11 +324,18 @@ export const maintenanceApi = {
       .then((r) => r.data),
   update: (
     id: number,
-    payload: { status?: ReminderStatus; notes?: string },
+    payload: {
+      reminderType?: ReminderType;
+      dueDate?: string | null;
+      dueMileage?: number | null;
+      status?: ReminderStatus;
+      notes?: string;
+    },
   ) =>
     apiClient
       .patch<MaintenanceReminder>(`/maintenance-reminders/${id}`, payload)
       .then((r) => r.data),
+  remove: (id: number) => apiClient.delete(`/maintenance-reminders/${id}`),
   getVehicleHistory: (vehicleId: number) =>
     apiClient
       .get<{

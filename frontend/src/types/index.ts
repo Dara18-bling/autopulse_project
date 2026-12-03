@@ -8,7 +8,7 @@ export type ServiceProgress =
   | 'IN_PROGRESS'
   | 'COMPLETED'
   | 'RELEASED';
-export type InventoryTransactionType = 'INCOMING' | 'USAGE' | 'ADJUSTMENT' | 'RETURN';
+export type InventoryTransactionType = 'INCOMING' | 'RESTOCKED' | 'USAGE' | 'ADJUSTMENT' | 'RETURN';
 export type PaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'VOIDED';
 export type PaymentMethod = 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'EWALLET' | 'OTHER';
 export type ReminderType = 'DATE' | 'MILEAGE' | 'DATE_AND_MILEAGE';
@@ -85,9 +85,11 @@ export interface InventoryItem {
   quantityInStock: number;
   unitOfMeasure: string;
   reorderLevel: number;
+  hardLimit: number;
   unitCost: number;
   supplierName: string | null;
   isActive: boolean;
+  createdAt: string;
   lastUpdated: string;
 }
 
@@ -183,6 +185,7 @@ export interface MaintenanceReminder {
   status: ReminderStatus;
   notificationSentAt: string | null;
   notes: string | null;
+  createdAt: string;
   isDue?: boolean;
   vehicle?: Vehicle;
   serviceType?: ServiceType;

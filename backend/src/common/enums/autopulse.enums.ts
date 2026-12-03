@@ -33,6 +33,7 @@ export enum ServiceProgress {
 
 export enum InventoryTransactionType {
   INCOMING = 'INCOMING',
+  RESTOCKED = 'RESTOCKED',
   USAGE = 'USAGE',
   ADJUSTMENT = 'ADJUSTMENT',
   RETURN = 'RETURN',

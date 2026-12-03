@@ -63,8 +63,9 @@ export class InventoryController {
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateInventoryItemDto,
+    @CurrentUser() currentUser: AuthenticatedUser,
   ) {
-    return this.inventoryService.update(id, dto);
+    return this.inventoryService.update(id, dto, currentUser);
   }
 
   @Roles(UserRole.WORKSHOP_MANAGER)

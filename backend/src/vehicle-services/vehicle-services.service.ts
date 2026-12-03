@@ -42,8 +42,11 @@ const ALLOWED_TRANSITIONS: Record<string, ServiceProgress[]> = {
     ServiceProgress.IN_PROGRESS,
     ServiceProgress.COMPLETED,
   ],
-  [ServiceProgress.IN_PROGRESS]: [ServiceProgress.COMPLETED],
-  [ServiceProgress.COMPLETED]: [ServiceProgress.RELEASED],
+  [ServiceProgress.IN_PROGRESS]: [
+    ServiceProgress.UNDER_INSPECTION,
+    ServiceProgress.COMPLETED,
+  ],
+  [ServiceProgress.COMPLETED]: [ServiceProgress.UNDER_INSPECTION],
   [ServiceProgress.RELEASED]: [],
 };
 

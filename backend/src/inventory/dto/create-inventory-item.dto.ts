@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -31,7 +32,7 @@ export class CreateInventoryItemDto {
 
   @IsOptional()
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsInt({ message: 'Quantity in stock must be a whole number.' })
   @Min(0, { message: 'Quantity in stock cannot be negative.' })
   quantityInStock?: number;
 
@@ -42,9 +43,15 @@ export class CreateInventoryItemDto {
 
   @IsOptional()
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsInt({ message: 'Reorder level must be a whole number.' })
   @Min(0, { message: 'Reorder level cannot be negative.' })
   reorderLevel?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0, { message: 'Hard limit cannot be negative.' })
+  hardLimit?: number;
 
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })

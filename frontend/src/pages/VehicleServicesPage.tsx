@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import { Pencil, RefreshCw, Search } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { inventoryApi, vehicleServicesApi } from '../api/autopulse';
 import { extractApiError } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
@@ -10,13 +11,14 @@ const NEXT_STAGE_OPTIONS: Record<string, ServiceProgress[]> = {
   NONE: ['VEHICLE_RECEIVED', 'UNDER_INSPECTION'],
   VEHICLE_RECEIVED: ['UNDER_INSPECTION', 'IN_PROGRESS'],
   UNDER_INSPECTION: ['IN_PROGRESS', 'COMPLETED'],
-  IN_PROGRESS: ['COMPLETED'],
-  COMPLETED: ['RELEASED'],
+  IN_PROGRESS: ['UNDER_INSPECTION', 'COMPLETED'],
+  COMPLETED: ['UNDER_INSPECTION'],
   RELEASED: [],
 };
 
 export const VehicleServicesPage: React.FC = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const canEdit = user?.role === 'TECHNICIAN' || user?.role === 'WORKSHOP_MANAGER';
   const [services, setServices] = useState<Appointment[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
@@ -35,6 +37,8 @@ export const VehicleServicesPage: React.FC = () => {
 
   const [partItemId, setPartItemId] = useState('');
   const [partQty, setPartQty] = useState(1);
+  const [editingPartId, setEditingPartId] = useState<number | null>(null);
+  const [editingPartQty, setEditingPartQty] = useState('');
 
   const searchText = serviceSearch.trim().toLowerCase();
   const visibleServices = services.filter((service) => {
@@ -125,6 +129,7 @@ export const VehicleServicesPage: React.FC = () => {
       setMessage(`Updated service record #${selected.appointmentId}.`);
       syncSelected(updated);
       await loadData();
+      setSelected(null);
     } catch (err) {
       setError(extractApiError(err));
     }
@@ -156,6 +161,26 @@ export const VehicleServicesPage: React.FC = () => {
     try {
       await vehicleServicesApi.removeItem(selected.appointmentId, itemId);
       setMessage('Part removed and returned to inventory.');
+      await loadData();
+    } catch (err) {
+      setError(extractApiError(err));
+    }
+  };
+
+  const handleUpdatePart = async (itemId: number) => {
+    if (!selected) return;
+    const quantityUsed = Number(editingPartQty);
+    if (!Number.isFinite(quantityUsed) || quantityUsed <= 0) {
+      setError('Part quantity must be greater than zero.');
+      return;
+    }
+    setError('');
+    setMessage('');
+    try {
+      await vehicleServicesApi.updateItem(selected.appointmentId, itemId, { quantityUsed });
+      setMessage('Part quantity updated and stock adjusted.');
+      setEditingPartId(null);
+      setEditingPartQty('');
       await loadData();
     } catch (err) {
       setError(extractApiError(err));
@@ -263,8 +288,17 @@ export const VehicleServicesPage: React.FC = () => {
                             className="btn btn-secondary btn-sm"
                             onClick={() => syncSelected(s)}
                           >
-                            {canEdit ? 'Manage' : 'View Details'}
+                            {canEdit && s.serviceProgress !== 'COMPLETED' ? 'Manage' : 'View Details'}
                           </button>
+                          {user?.role === 'WORKSHOP_MANAGER' && s.serviceProgress === 'COMPLETED' && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => navigate('/billing')}
+                            >
+                              Billing
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -277,9 +311,19 @@ export const VehicleServicesPage: React.FC = () => {
       </div>
 
       {selected && (
-        <div className="card">
+        <div
+          className="modal-backdrop service-editor-backdrop vehicle-service-modal-backdrop"
+          onClick={() => setSelected(null)}
+        >
+        <section
+          className="modal-panel service-edit-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="vehicle-service-details-title"
+          onClick={(event) => event.stopPropagation()}
+        >
           <div className="page-header">
-            <h3 className="card-title" style={{ margin: 0 }}>
+            <h3 id="vehicle-service-details-title" className="card-title" style={{ margin: 0 }}>
               Service Details — Appointment #{selected.appointmentId} (
               {selected.vehicle?.plateNumber})
             </h3>
@@ -292,7 +336,9 @@ export const VehicleServicesPage: React.FC = () => {
             </button>
           </div>
 
-          {canEdit && selected.serviceProgress !== 'RELEASED' ? (
+          {canEdit &&
+          selected.serviceProgress !== 'RELEASED' &&
+          selected.serviceProgress !== 'COMPLETED' ? (
             <form onSubmit={handleSaveService}>
               <div className="form-grid">
                 <div className="form-group">
@@ -399,7 +445,7 @@ export const VehicleServicesPage: React.FC = () => {
                   <th>Qty</th>
                   <th>Unit Cost</th>
                   <th>Subtotal</th>
-                  {canEdit && <th>Action</th>}
+                  {canEdit && !selected.invoice && selected.serviceProgress !== 'RELEASED' && selected.serviceProgress !== 'COMPLETED' && <th>Action</th>}
                 </tr>
               </thead>
               <tbody>
@@ -407,20 +453,51 @@ export const VehicleServicesPage: React.FC = () => {
                   <tr key={`${pi.appointmentId}-${pi.itemId}`}>
                     <td>{pi.inventoryItem?.sku}</td>
                     <td>{pi.inventoryItem?.itemName}</td>
-                    <td>{pi.quantityUsed}</td>
+                    <td>
+                      {editingPartId === pi.itemId ? (
+                        <input
+                          type="number"
+                          min={0.01}
+                          step="0.01"
+                          required
+                          aria-label={`Quantity used for ${pi.inventoryItem?.itemName ?? 'part'}`}
+                          style={{ width: 100 }}
+                          value={editingPartQty}
+                          onChange={(event) => setEditingPartQty(event.target.value)}
+                        />
+                      ) : pi.quantityUsed}
+                    </td>
                     <td>₱{Number(pi.unitCostAtUse).toLocaleString()}</td>
                     <td>
                       ₱{(Number(pi.quantityUsed) * Number(pi.unitCostAtUse)).toLocaleString()}
                     </td>
-                    {canEdit && (
+                    {canEdit && !selected.invoice && selected.serviceProgress !== 'RELEASED' && selected.serviceProgress !== 'COMPLETED' && (
                       <td>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => handleRemovePart(pi.itemId)}
-                        >
-                          Remove
-                        </button>
+                        {editingPartId === pi.itemId ? (
+                          <div className="actions-row">
+                            <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleUpdatePart(pi.itemId)}>Save</button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setEditingPartId(null); setEditingPartQty(''); }}>Cancel</button>
+                          </div>
+                        ) : (
+                          <div className="actions-row">
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => { setEditingPartId(pi.itemId); setEditingPartQty(String(pi.quantityUsed)); }}
+                              aria-label={`Edit ${pi.inventoryItem?.itemName ?? 'part'} quantity`}
+                              title="Edit part quantity"
+                            >
+                              <Pencil size={14} /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => handleRemovePart(pi.itemId)}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        )}
                       </td>
                     )}
                   </tr>
@@ -433,6 +510,7 @@ export const VehicleServicesPage: React.FC = () => {
 
           {canEdit &&
             selected.serviceProgress !== 'RELEASED' &&
+            selected.serviceProgress !== 'COMPLETED' &&
             !selected.invoice && (
               <form
                 onSubmit={handleAddPart}
@@ -466,6 +544,7 @@ export const VehicleServicesPage: React.FC = () => {
                 </button>
               </form>
             )}
+        </section>
         </div>
       )}
     </div>

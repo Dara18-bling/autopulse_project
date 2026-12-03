@@ -58,6 +58,15 @@ export class InventoryItem {
     default: 0,
     transformer: decimalTransformer,
   })
+  hardLimit: number;
+
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    default: 0,
+    transformer: decimalTransformer,
+  })
   unitCost: number;
 
   @Column({ type: 'varchar', length: 150, nullable: true })

@@ -13,7 +13,7 @@ import { InventoryTransactionType } from '../../common/enums/autopulse.enums';
 
 export class StockMovementDto {
   @IsEnum(InventoryTransactionType, {
-    message: 'transactionType must be INCOMING, USAGE, ADJUSTMENT, or RETURN.',
+    message: 'transactionType must be INCOMING, RESTOCKED, USAGE, ADJUSTMENT, or RETURN.',
   })
   transactionType: InventoryTransactionType;
 

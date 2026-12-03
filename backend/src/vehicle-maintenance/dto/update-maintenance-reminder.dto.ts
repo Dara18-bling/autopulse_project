@@ -10,13 +10,13 @@ export class UpdateMaintenanceReminderDto {
 
   @IsOptional()
   @IsDateString()
-  dueDate?: string;
+  dueDate?: string | null;
 
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(0)
-  dueMileage?: number;
+  dueMileage?: number | null;
 
   @IsOptional()
   @IsEnum(ReminderStatus)
